@@ -1,0 +1,38 @@
+{
+  "shop": { "name": "Demo Two-Wheeler Service", "gstPct": 18 },
+  "models": ["FZ-S FI", "R15 V4", "MT-15", "Ray ZR 125", "Fascino 125", "Aerox 155"],
+  "parts": [
+    { "sku": "BRK-PAD-F", "name": "Front brake pad", "aliases": ["front pad", "front brake pad", "munnadi pad", "disc pad"], "price": 650, "stock": 6, "fits": ["FZ-S FI", "R15 V4", "MT-15", "Aerox 155"] },
+    { "sku": "BRK-PAD-R", "name": "Rear brake pad", "aliases": ["rear pad", "rear brake pad", "pinnadi pad", "back pad"], "price": 550, "stock": 4, "fits": ["FZ-S FI", "R15 V4", "MT-15"] },
+    { "sku": "BRK-SHOE-R", "name": "Rear brake shoe", "aliases": ["brake shoe", "rear shoe", "shoe"], "price": 380, "stock": 8, "fits": ["Ray ZR 125", "Fascino 125", "Aerox 155"] },
+    { "sku": "DISC-F", "name": "Front disc rotor", "aliases": ["disc", "rotor", "disc plate", "front disc"], "price": 1850, "stock": 0, "fits": ["FZ-S FI", "R15 V4", "MT-15", "Aerox 155"] },
+    { "sku": "CHAIN-KIT", "name": "Chain sprocket kit", "aliases": ["chain", "chain kit", "chain set", "sprocket"], "price": 2400, "stock": 3, "fits": ["FZ-S FI", "R15 V4", "MT-15"] },
+    { "sku": "OIL-10W40", "name": "Engine oil 10W40 1 L", "aliases": ["oil", "engine oil", "10w40"], "price": 420, "stock": 20, "fits": ["FZ-S FI", "R15 V4", "MT-15"] },
+    { "sku": "OIL-10W30", "name": "Engine oil 10W30 0.8 L", "aliases": ["scooter oil", "10w30"], "price": 350, "stock": 15, "fits": ["Ray ZR 125", "Fascino 125", "Aerox 155"] },
+    { "sku": "OIL-FLT", "name": "Oil filter", "aliases": ["oil filter"], "price": 180, "stock": 10, "fits": ["FZ-S FI", "R15 V4", "MT-15", "Aerox 155"] },
+    { "sku": "AIR-FLT", "name": "Air filter", "aliases": ["air filter"], "price": 450, "stock": 7, "fits": "all" },
+    { "sku": "SPARK-PLUG", "name": "Spark plug", "aliases": ["plug", "spark plug"], "price": 250, "stock": 12, "fits": "all" },
+    { "sku": "CLUTCH-SET", "name": "Clutch plate set", "aliases": ["clutch plate", "clutch plates", "clutch"], "price": 1600, "stock": 2, "fits": ["FZ-S FI", "R15 V4", "MT-15"] },
+    { "sku": "V-BELT", "name": "Drive V-belt", "aliases": ["belt", "v belt", "drive belt"], "price": 1350, "stock": 2, "fits": ["Ray ZR 125", "Fascino 125", "Aerox 155"] },
+    { "sku": "BRK-FLUID", "name": "Brake fluid 100 ml", "aliases": ["brake oil", "brake fluid", "dot 4"], "price": 150, "stock": 9, "fits": "all" }
+  ],
+  "labour": [
+    { "code": "GEN-SERVICE", "name": "General service", "minutes": 60, "rate": 450 },
+    { "code": "BRAKE-PAD", "name": "Brake pad / shoe change", "minutes": 20, "rate": 150 },
+    { "code": "DISC-CHANGE", "name": "Disc rotor change", "minutes": 30, "rate": 200 },
+    { "code": "CHAIN-CHANGE", "name": "Chain kit change", "minutes": 45, "rate": 300 },
+    { "code": "CLUTCH-OVERHAUL", "name": "Clutch overhaul", "minutes": 90, "rate": 600 },
+    { "code": "OIL-CHANGE", "name": "Oil change", "minutes": 15, "rate": 100 },
+    { "code": "MINOR-ADJUST", "name": "Minor adjustment", "minutes": 15, "rate": 100 }
+  ],
+  "vehicles": [
+    { "id": "V1", "number": "TN45AB1234", "model": "FZ-S FI", "owner": "Ravi Kumar", "phone": "+91 90000 00001", "lang": "ta" },
+    { "id": "V2", "number": "TN45AV1234", "model": "R15 V4", "owner": "Suresh", "phone": "+91 90000 00002", "lang": "ta" },
+    { "id": "V3", "number": "TN37CD5678", "model": "MT-15", "owner": "Priya", "phone": "+91 90000 00003", "lang": "en" },
+    { "id": "V4", "number": "TN45EF9012", "model": "Ray ZR 125", "owner": "Lakshmi", "phone": "+91 90000 00004", "lang": "ta" },
+    { "id": "V5", "number": "TN09GH3456", "model": "Fascino 125", "owner": "Abdul", "phone": "+91 90000 00005", "lang": "hi" }
+  ],
+  "jobs": [
+    { "id": "J101", "vehicleId": "V3", "complaint": "General service, chain noise", "status": "open", "lines": [{ "type": "labour", "code": "GEN-SERVICE", "name": "General service", "qty": 1, "price": 450 }], "issued": {}, "discountPct": 0, "openedAt": 0 }
+  ]
+}

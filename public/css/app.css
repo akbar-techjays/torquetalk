@@ -1,0 +1,39 @@
+:root {
+  --bg: #0f1216;
+  --panel: #171b21;
+  --panel-2: #1e232b;
+  --line: #2a313b;
+  --text: #e9edf2;
+  --muted: #8b95a3;
+  --accent: #ff8a1f;
+  --accent-ink: #1a0f00;
+  --ok: #2fbf71;
+  --warn: #f2b233;
+  --bad: #ef5b5b;
+  --info: #4ea1ff;
+  --radius: 12px;
+  --font: 'Manrope', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --display: 'Outfit', var(--font);
+  --tamil: 'Noto Sans Tamil', var(--font);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); }
+body { min-height: 100dvh; -webkit-font-smoothing: antialiased; overflow-wrap: anywhere; }
+button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); border-radius: 10px; padding: 8px 12px; }
+button:hover { border-color: #3a4350; }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+button.ok { background: var(--ok); color: #04130a; border-color: var(--ok); font-weight: 700; }
+button.bad { background: transparent; color: var(--bad); border-color: var(--bad); font-weight: 700; }
+button:disabled { opacity: .45; cursor: default; }
+input, select { font: inherit; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.muted { color: var(--muted); }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--panel-2); border: 1px solid var(--line); white-space: nowrap; }
+.pill.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+.pill.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+.pill.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
+.pill.info { color: var(--info); border-color: color-mix(in srgb, var(--info) 40%, transparent); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.ta { font-family: var(--tamil); }
+.num { font-variant-numeric: tabular-nums; }

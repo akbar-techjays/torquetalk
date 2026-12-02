@@ -1,5 +1,7 @@
 # TorqueTalk – Prototype Build Plan
 
+> **Update 3 Dec:** the app grew into the role-based v2 (reception → mechanics → manager → customer). Sections 1–5 describe the original v1 plan; the current architecture is in `DESIGN.md`. Sections 6–7 are current.
+
 Goal: a working voice prototype by **Sat 6 Dec** that a mechanic at a Yamaha service centre can use on a real bike, filmed for the prototype video. Source docs: `TorqueTalk – Product Plan.pdf`, `TorqueTalk – Voice Agent for Workshops.pdf`.
 
 Team: Akbar (lead, Gemini/agent), Mownika (dashboard/UI), Anishkumar (store, rules, deploy, test set). Swap owners as you like.
@@ -131,66 +133,60 @@ Before the visit, ask the dealer for their real price list for 8–10 common par
 
 ## 6. Day-by-day – everything done before 5 Dec
 
-Code lives in `torquetalk/` (see its README). Status as of Tue 2 Dec night: **built and tested** (details in section 10).
+Code lives in `torquetalk/` (see its README). On 2 Dec night the scope grew to the full role-based app (reception → mechanics → manager → customer); see `DESIGN.md`. **Dealer filming moved to Fri 5 Dec.**
 
-### Tue 2 Dec – build ✅
-- [x] Gemini Live audio loop (`gemini-3.8-live`, v1alpha), barge-in, transcripts, session resume
-- [x] 8 tools; read-back gate enforced in code (needs a spoken yes after the read-back)
-- [x] Rules: stock, model fit, duplicates, 5% discount, 120% labour, extra-work consent, leakage guard, payment-first
-- [x] "Did you say…?" for look-alike plates (found by the noise test: AB was heard as AV)
-- [x] Dashboard, phone mic page (hands-free + push-to-talk), customer and manager approval pages, QR links
-- [x] Latency meter, tool timings, automation rate, cost per session, language display
-- [x] Tamil / English / Hindi customer message templates
-- [x] 16 unit tests; full-job scenario typed, spoken, and spoken over synthetic noise
+### Tue 2 Dec – v1 voice agent ✅ (tagged `v1-prototype`)
+- [x] Gemini Live audio loop, read-back gate, rules, look-alike plates, dashboard, phone mic page, tests
 
-### Wed 3 Dec – make it the dealer's, dry run
-- [ ] Submit the idea deck (due 3 Dec).
-- [ ] Get the dealer's top 10 parts + prices and 3–4 models they service most → edit `torquetalk/data/seed.json`. Set `SHOP_NAME` (or keep a neutral name).
-- [ ] Put 2 real test bikes in the seed (friend's/staff bikes, not customers). Keep one look-alike pair for the "Did you say…?" shot.
-- [x] Phone HTTPS ready: `npm run cert` + `npm start` gives `https://<laptop-ip>:8443/mic` for phones on the same hotspot (tested: pages + WebSocket over HTTPS). `cloudflared` installed as backup (`npm run tunnel`); its quick tunnel is blocked by the current network's DNS, so the hotspot route is primary.
-- [ ] Open `/mic` on the real phone over the hotspot, accept the certificate once, check audio both ways.
-- [ ] **Home dry run, twice**: whole job on the phone with a wired earphone mic, with a fan/TV loud. Watch the latency meter. Try push-to-talk.
-- [ ] Record the backup video of the dry run (QuickTime screen + phone camera).
-- [x] Push the repo to GitHub (private until submission).
+### Wed 3 Dec – v2 app ✅
+- [x] Design and decisions (`DESIGN.md`): manager approval before the customer sees the bill, on-screen customer link/QR, "sari" for every update, customer consent for extra work
+- [x] Employee login and roles; job sheet lifecycle in code; audit history; in-app notifications
+- [x] Reception: voice-filled form, camera photos, customer QR
+- [x] Mechanic: agent chat (voice + typing), active bike with switching, two mechanics on one bike, parts / outside purchases / expenses
+- [x] Manager: queue, review, approve / return, labour and discount edits, send to customer, payment
+- [x] Customer link: extra-work approval, final bill, UPI QR, confirm / question
+- [x] 18 unit tests; end-to-end run with the live model (typed): 14/14 checks
+- [x] Phone HTTPS over the hotspot (`npm run cert`); repo on GitHub (private)
+- [ ] Submit the idea deck (due 3 Dec)
+- [ ] Dealer's top 10 parts + prices, 3–4 models, labour rates, staff names → `data/seed.json`
 
-### Thu 4 Dec – dealer visit and filming
-- [ ] Section 7 checklist: kit, warm-up, shoot list, voice test set, ROI questions.
-- [ ] Evening: `node scenarios/voice.js --files recordings/` to replay the mechanics' takes; note X/10.
-- [ ] Evening: edit the ≤ 2 min video; fill the ROI slide with the dealer's numbers.
+### Thu 4 Dec – real phones, dry runs
+- [ ] Laptop on the phone's hotspot; `npm run cert`; `npm start`; open `/login` on 3 phones (reception, mechanic, manager) and 1 as customer
+- [ ] **Home dry run, twice**: full job with two "mechanics", with a fan/TV loud; try hold-to-talk and the Sari / Illa buttons
+- [ ] Record the backup video of a full dry run
+- [ ] `DEMO_LOGINS=1` for filming day if you want one-tap logins
 
-### Fri 5 Dec – buffer only
-- [ ] Fix anything the visit exposed; re-run `npm test` and `node scenarios/run.js`; submit early.
-
----
+### Fri 5 Dec – dealer visit and filming
+- [ ] Section 7 checklist: kit, warm-up, shoot list, voice test set, ROI questions
+- [ ] Evening: `node scenarios/run.js --files recordings/` to replay the mechanics' takes; edit the ≤ 2 min video; fill the ROI slide
 
 ## 7. Yamaha dealer visit – checklist
 
 **Kit**
-- Phone with the app (charged + power bank), laptop with dashboard, phone tripod/clip, 2nd phone for filming.
+- 3 phones: mechanic (`/mechanic`), reception or manager (`/reception`, `/manager`), and one as the customer (`/c/…` from the QR). Plus a phone or camera for filming, a tripod/clip, power banks.
+- Laptop runs the server. All devices on **your phone's hotspot** (not the shop Wi-Fi). Run `npm run cert` once on that hotspot, then `npm start`, and open the printed `https://<laptop-ip>:8443/login` on each phone.
 - Wired earphone with mic **and** a Bluetooth headset (test both; keep whichever gives cleaner transcripts).
-- Mobile hotspot (don't rely on shop Wi-Fi). Laptop runs the server + `cloudflared` tunnel; phone opens the https link.
-- Typed-input fallback and a pre-recorded backup video of the home dry run.
+- Fallbacks: typing in the chat, Hold to talk, the Sari / Illa buttons, and the backup video of the home dry run.
 
 **Before filming (15 min)**
-- Reset store; seed the bike(s) you'll film.
-- 3 warm-up turns with the mechanic so they learn "read-back → sari". Let them speak naturally – that is the point.
-- Check latency meter numbers on the shop floor.
+- Manager screen → **Reset demo data**. Put the bikes you'll film in `data/seed.json` (friend's/staff bikes) the night before.
+- 3 warm-up turns with each mechanic so they learn "read-back → sari". Let them speak naturally – that is the point.
 
 **Shoot list (maps to deck slide 15)**
 1. Wide shot: busy bay, engines running (problem context, 5–10 s).
-2. Mechanic at the bike: check-in by number + complaint. Dashboard shows job opened.
-3. "Brake pad maathiyachu" → read-back → mechanic interrupts mid-sentence → "sari" → stock drops.
-4. Rotor needed → out of stock + Tamil consent message → approve on phone.
-5. "Air filter maathiyachu" → read-back → "illa illa, oil filter" → corrected (and "undo" for something already done).
-6. Discount → manager approves (the dealer/owner taps approve – great shot).
-7. Before "bike ready", press **Issue to job without bill** on the dashboard (parts counter) → leakage guard blocks → "bill la add pannu" → ready → Tamil message → UPI → close.
-9. "Did you say…?": say the look-alike plate; agent asks AB or AV.
-8. Screen recording of the dashboard metrics (latency, actions, automation rate).
-Record laptop screen (QuickTime) and the floor camera in parallel; sync in edit.
+2. Reception: talk to the customer → form fills itself → photo of the bike → **Create** → customer scans the QR.
+3. Mechanic 1: "TN 45 AB 1234 paakaporen" → "AB-aa AV-aa?" → "AB" → "general service mudinjiduchu" → read-back → "sari". The checklist ticks on screen.
+4. Mechanic 2 on the same bike: says the same work → "Already done by Mani". Then "oil change pannitten" → sari.
+5. Extra work: "chain romba loose, chain kit maathanum" → customer phone shows the Tamil request → customer taps சரி → agent tells the mechanic.
+6. Outside purchase: "450 rupees ku side mirror vaanginen" → read-back → sari. A correction: "illa illa, 350".
+7. Switch bikes mid-conversation ("ippo 5678 paakaporen") and back – the first bike's sheet is untouched.
+8. "Service complete" → manager's phone gets the notification → review (who did what, parts, outside purchase, photos) → **Return** with a note → the note appears on the mechanic's checklist → done → **Approve** → **Send to customer**.
+9. Customer phone: final bill in Tamil, UPI QR, **Confirm** → reception records UPI → closed, thank-you message.
+Record the laptop/phone screens and the floor camera in parallel; sync in edit.
 
 **Voice test set (fills the "proof by voice" gap)**
-- Ask 2 mechanics to speak the 10 scripted jobs (Tanglish; Hindi if a migrant mechanic is there). Use the dashboard's **⏺ Record voice test** button (saves to `recordings/`), with their consent. Note pass/fail per job → "X of 10 correct with real workshop noise".
-- Record 2 min of plain bay noise (same button, label it `bay-noise`) → `node scenarios/voice.js --noise recordings/<file>.pcm --snr 5`.
+- Ask 2 mechanics to speak 10 real updates each (Tanglish; Hindi if a migrant mechanic is there). On `/mechanic` use **⏺ Rec** (saves the mic audio to `recordings/`), with their consent. Note pass/fail per update → "X of 10 correct with real workshop noise".
+- Record 2 min of plain bay noise the same way (label it `bay-noise`) → `node scenarios/run.js --voice --noise recordings/<file>.pcm --snr 5`.
 
 **ROI questions for the service manager (5 min)**
 - Jobs per day (J)? Working days per month?

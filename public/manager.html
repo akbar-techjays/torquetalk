@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1216">
+<title>TorqueTalk · Manager</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Outfit:wght@600;700&family=Noto+Sans+Tamil:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/app.css">
+<style>
+  main.page { max-width: 1400px; }
+  .layout { display: grid; gap: 14px; min-width: 0; }
+  @media (min-width: 1000px) { .layout { grid-template-columns: 360px minmax(0, 1fr); align-items: start; } .queue { position: sticky; top: 70px; max-height: calc(100dvh - 90px); overflow-y: auto; } }
+  .queue { display: grid; gap: 12px; min-width: 0; }
+  .qsec h3 { display: flex; align-items: center; justify-content: space-between; margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-family: var(--font); }
+  .qsec h3 .cnt { background: var(--panel-2); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; color: var(--text); font-size: 12px; }
+  .qsec h3 .cnt.hot { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .qrow { display: grid; gap: 4px; width: 100%; text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 6px; }
+  .qrow.active { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+  .qrow.query { border-left: 4px solid var(--bad); }
+  .qrow .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .qrow .plate { font-family: var(--display); font-weight: 700; letter-spacing: .03em; }
+  .qrow .sub { font-size: 13px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .qrow .qnote { font-size: 13px; color: var(--bad); }
+  .empty { font-size: 13px; color: var(--muted); margin: 0 0 6px; }
+  .review { display: grid; gap: 12px; min-width: 0; }
+  .review .placeholder { text-align: center; color: var(--muted); padding: 40px 10px; }
+  .jhead { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: flex-start; }
+  .jhead h2 { font-size: 22px; margin: 0; }
+  .meta { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 14px; font-size: 14px; margin-top: 10px; }
+  .meta div small { display: block; color: var(--muted); font-size: 12px; }
+  .complaints { margin: 0 0 10px; padding-left: 18px; color: var(--muted); font-size: 14px; }
+  table.t { width: 100%; border-collapse: collapse; font-size: 14px; }
+  table.t td { padding: 8px 6px; border-top: 1px solid var(--line); vertical-align: top; }
+  table.t td.amt { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  table.t td.act { width: 1%; white-space: nowrap; text-align: right; }
+  .st-done { color: var(--ok); font-weight: 700; }
+  .st-nn { color: var(--muted); }
+  .st-pending { color: var(--warn); font-weight: 700; }
+  .badge { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); margin-left: 4px; white-space: nowrap; }
+  .badge.extra { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, transparent); }
+  .badge.outside { color: var(--info); border-color: color-mix(in srgb, var(--info) 50%, transparent); }
+  .who { font-size: 12px; color: var(--muted); }
+  input.lab { width: 90px; text-align: right; padding: 4px 6px; }
+  input.disc { width: 64px; text-align: right; padding: 4px 6px; }
+  button.sm { padding: 4px 8px; font-size: 12px; }
+  .warnbox { border: 1px solid var(--bad); background: color-mix(in srgb, var(--bad) 12%, var(--panel)); border-radius: var(--radius); padding: 10px 14px; }
+  .querybox { border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 12%, var(--panel)); border-radius: var(--radius); padding: 10px 14px; }
+  .photos { display: flex; gap: 8px; flex-wrap: wrap; }
+  .photos img { width: 96px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); cursor: zoom-in; }
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; max-width: 96vw; }
+  dialog img { max-width: 92vw; max-height: 80vh; display: block; }
+  dialog::backdrop { background: #000a; }
+  .totals { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .totals .r { text-align: right; }
+  .totals .grand { font-size: 20px; font-weight: 800; font-family: var(--display); padding-top: 6px; border-top: 1px solid var(--line); }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .actions button { padding: 12px 16px; }
+  .qrwrap { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  .qrbox { background: #fff; padding: 10px; border-radius: 10px; line-height: 0; }
+  .qrwrap code { font-size: 12px; word-break: break-all; }
+  .mech { display: flex; gap: 8px; flex-wrap: wrap; }
+  details.hist summary { cursor: pointer; font-family: var(--display); font-weight: 700; }
+  .hist ol { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 6px; font-size: 13px; }
+  .hist li { display: grid; grid-template-columns: 70px 1fr; gap: 8px; }
+  .hist li .t { color: var(--muted); font-variant-numeric: tabular-nums; }
+  footer.foot { display: flex; justify-content: flex-end; padding-top: 8px; }
+  .counter { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 13px; }
+  .counter select { max-width: 100%; }
+</style>
+</head>
+<body>
+<header id="topbar"></header>
+<main class="page">
+  <div class="layout">
+    <aside class="queue" id="queue"></aside>
+    <section class="review" id="review"><div class="card placeholder">Pick a bike from the list to review it.</div></section>
+  </div>
+  <footer class="foot"><button id="reset" class="bad">Reset demo data</button></footer>
+</main>
+<dialog id="photoDlg"><img id="photoBig" alt="Job photo"><form method="dialog" style="text-align:right;margin-top:8px"><button>Close</button></form></dialog>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script type="module" src="/js/manager.js"></script>
+</body>
+</html>

@@ -1,8 +1,6 @@
-// One Gemini Live session: audio in/out, transcripts, the tool-call loop, resumption and per-turn metrics.
+// One Gemini Live session for one user's agent: audio in/out, transcripts, the tool-call loop, resumption and per-turn metrics.
 import { EventEmitter } from 'node:events';
 import { GoogleGenAI, Modality } from '@google/genai';
-import { functionDeclarations, runTool } from './tools.js';
-import { systemInstruction, customVocabulary } from './prompt.js';
 
 const PRICE = {
   usdPerMinIn: Number(process.env.PRICE_USD_PER_MIN_IN || 0.005),
@@ -11,9 +9,9 @@ const PRICE = {
 };
 
 export class LiveSession extends EventEmitter {
-  constructor(workshop, { apiKey, model, voice, onlyAudio = true } = {}) {
+  constructor(agent, { apiKey, model, voice, onlyAudio = true } = {}) {
     super();
-    this.workshop = workshop;
+    this.agent = agent;
     this.ai = new GoogleGenAI({ apiKey, httpOptions: { apiVersion: process.env.GEMINI_API_VERSION || 'v1alpha' } });
     this.model = model;
     this.voice = voice;
@@ -29,9 +27,9 @@ export class LiveSession extends EventEmitter {
   config() {
     const cfg = {
       responseModalities: [Modality.AUDIO],
-      systemInstruction: systemInstruction(this.workshop),
-      tools: [{ functionDeclarations }],
-      inputAudioTranscription: { customVocabulary: customVocabulary(this.workshop) },
+      systemInstruction: this.agent.systemInstruction(),
+      tools: [{ functionDeclarations: this.agent.declarations }],
+      inputAudioTranscription: { customVocabulary: this.agent.vocabulary() },
       outputAudioTranscription: {},
       sessionResumption: this.handle ? { handle: this.handle } : {},
       contextWindowCompression: { slidingWindow: {} },
@@ -92,10 +90,10 @@ export class LiveSession extends EventEmitter {
     this.session?.sendRealtimeInput({ audioStreamEnd: true });
   }
 
-  /** Typed input from the dashboard counts as the mechanic speaking. */
+  /** Typed chat input counts as the user speaking. */
   sendText(text) {
     if (!this.session || !text) return;
-    this.workshop.noteUserInput(text);
+    this.agent.noteUserInput(text);
     this.startTurn('text');
     this.emit('transcript', { who: 'user', text, final: true });
     this.session.sendRealtimeInput({ text });
@@ -119,7 +117,7 @@ export class LiveSession extends EventEmitter {
     const sc = m.serverContent;
     if (sc) {
       if (sc.inputTranscription?.text) {
-        this.workshop.noteUserInput(sc.inputTranscription.text);
+        this.agent.noteUserInput(sc.inputTranscription.text);
         this.startTurn('voice');
         this.turn.lastUserAt = Date.now();
         this.emit('transcript', { who: 'user', text: sc.inputTranscription.text });
@@ -151,10 +149,10 @@ export class LiveSession extends EventEmitter {
       if (!this.turn) this.startTurn('voice');
       const responses = [];
       for (const fc of m.toolCall.functionCalls) {
-        if (fc.name === 'confirm_action') await this.waitForUserAnswer(fc.args?.pending_id);
+        if (this.agent.isConfirm(fc.name)) await this.waitForUserAnswer(fc.args?.pending_id);
         const t0 = Date.now();
         let result;
-        try { result = runTool(this.workshop, fc.name, fc.args || {}); } catch (e) { result = { ok: false, error: e.message }; }
+        try { result = this.agent.run(fc.name, fc.args || {}); } catch (e) { result = { ok: false, error: e.message }; }
         const ms = Date.now() - t0;
         this.metrics.toolCalls++;
         this.metrics.toolMs.push(ms);
@@ -168,10 +166,10 @@ export class LiveSession extends EventEmitter {
 
   /** Input transcription can arrive slightly after the model decides to confirm; give it a moment before the gate rejects. */
   async waitForUserAnswer(pendingId) {
-    const p = this.workshop.pending.get(pendingId);
-    if (!p) return;
+    const createdAt = this.agent.pendingCreatedAt(pendingId);
+    if (!createdAt) return;
     const until = Date.now() + 1500;
-    while (this.workshop.lastUserInputAt <= p.createdAt && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+    while (this.agent.lastUserInputAt <= createdAt && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
   }
 
   summary() {

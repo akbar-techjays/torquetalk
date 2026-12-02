@@ -8,7 +8,8 @@
     "test": "node --test test/*.test.js",
     "scenarios": "node scenarios/run.js",
     "cert": "node scripts/cert.js",
-    "tunnel": "cloudflared tunnel --url http://localhost:8080"
+    "tunnel": "cloudflared tunnel --url http://localhost:8080",
+    "scenarios:voice": "node scenarios/run.js --voice"
   },
   "author": "",
   "license": "ISC",

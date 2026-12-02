@@ -38,15 +38,18 @@ export function findVehicle(vehicles, query) {
 
   const scored = vehicles.map((v) => {
     let score = 0;
+    let byPlate = true;
     if (q && v.number === q) score = 1;
     else if (q && /^\d{4}$/.test(q) && v.number.endsWith(q)) score = 0.9;
+    // Partial plate without state/district ("AB 1234").
+    else if (q.length >= 5 && /^[A-Z]{1,3}\d{1,4}$/.test(q) && v.number.endsWith(q)) score = 0.95;
     else if (q.length >= 6) {
       const d = levenshtein(q, v.number);
       score = Math.max(0, 1 - d / Math.max(q.length, v.number.length)) * 0.95;
     }
     const owner = v.owner.toLowerCase();
-    if (qName.length >= 3 && (owner === qName || owner.split(' ').includes(qName))) score = Math.max(score, 0.85);
-    return { vehicle: v, score: Number(score.toFixed(3)) };
+    if (qName.length >= 3 && (owner === qName || owner.split(' ').includes(qName)) && score < 0.85) { score = 0.85; byPlate = false; }
+    return { vehicle: v, score: Number(score.toFixed(3)), byPlate };
   }).filter((s) => s.score >= 0.6).sort((a, b) => b.score - a.score);
 
   if (!scored.length) return { status: 'none', candidates: [] };
@@ -55,7 +58,7 @@ export function findVehicle(vehicles, query) {
   // Last-4 or name lookups that hit more than one vehicle are ambiguous.
   if (second && top.score - second.score < 0.08) return { status: 'ambiguous', candidates };
   // Even an exact hit is unsafe if another registered plate is one character away (B/V, D/T, 8/B under noise).
-  if (top.score === 1) {
+  if (top.score >= 0.95 && top.byPlate) {
     const twin = vehicles.find((v) => v !== top.vehicle && levenshtein(v.number, top.vehicle.number) === 1);
     if (twin) return { status: 'ambiguous', reason: 'similar_plate', candidates: [{ ...top.vehicle, score: 1 }, { ...twin, score: 0.9 }] };
   }
@@ -71,13 +74,18 @@ export function findPart(parts, query) {
   if (exact) return exact;
   let best = null;
   let bestScore = 0;
+  // Grades and sizes ("10w30", "100 ml") must decide between parts that share a name like "engine oil".
+  const specs = q.match(/[a-z]*\d+[a-z0-9]*/g) || [];
   for (const p of parts) {
+    const all = [p.name, ...(p.aliases || [])].join(' ').toLowerCase();
+    const specHit = specs.length && specs.some((t) => all.includes(t)) ? 0.2 : 0;
     for (const name of [p.name, ...(p.aliases || [])]) {
       const n = name.toLowerCase();
       let score = 0;
       if (n === q) score = 1;
       else if (q.includes(n)) score = 0.6 + n.length / 100;
       else if (n.includes(q)) score = 0.5 + q.length / 100;
+      if (score) score += specHit;
       if (score > bestScore) { bestScore = score; best = p; }
     }
   }

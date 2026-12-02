@@ -147,10 +147,11 @@ Code lives in `torquetalk/` (see its README). Status as of Tue 2 Dec night: **bu
 - [ ] Submit the idea deck (due 3 Dec).
 - [ ] Get the dealer's top 10 parts + prices and 3–4 models they service most → edit `torquetalk/data/seed.json`. Set `SHOP_NAME` (or keep a neutral name).
 - [ ] Put 2 real test bikes in the seed (friend's/staff bikes, not customers). Keep one look-alike pair for the "Did you say…?" shot.
-- [ ] `brew install cloudflared`; run `cloudflared tunnel --url http://localhost:8080`; open `/mic` on the phone over 4G. Check that audio works both ways.
+- [x] Phone HTTPS ready: `npm run cert` + `npm start` gives `https://<laptop-ip>:8443/mic` for phones on the same hotspot (tested: pages + WebSocket over HTTPS). `cloudflared` installed as backup (`npm run tunnel`); its quick tunnel is blocked by the current network's DNS, so the hotspot route is primary.
+- [ ] Open `/mic` on the real phone over the hotspot, accept the certificate once, check audio both ways.
 - [ ] **Home dry run, twice**: whole job on the phone with a wired earphone mic, with a fan/TV loud. Watch the latency meter. Try push-to-talk.
 - [ ] Record the backup video of the dry run (QuickTime screen + phone camera).
-- [ ] Push the repo to GitHub (private until submission).
+- [x] Push the repo to GitHub (private until submission).
 
 ### Thu 4 Dec – dealer visit and filming
 - [ ] Section 7 checklist: kit, warm-up, shoot list, voice test set, ROI questions.

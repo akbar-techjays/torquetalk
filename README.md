@@ -72,16 +72,24 @@ The dashboard's **⏺ Record voice test** button saves the phone mic's raw audio
 | `VAD_SILENCE_MS` | `450` | Lower answers faster; higher cuts the mechanic off less |
 | `VOICE_NAME` | model default | e.g. `Kore`, `Puck` |
 | `SHOP_NAME` | Demo Two-Wheeler Service | Appears in customer messages |
+| `HTTPS_PORT` | `8443` | LAN HTTPS for phones, active once `npm run cert` has made `certs/` |
+| `PUBLIC_URL` | – | Tunnel or Cloud Run address used for the phone QR codes |
 | `STRICT_YES` | `1` | `0` accepts any speech after a read-back as consent (not recommended) |
 
 ## Phone access (HTTPS)
 
-**Quick tunnel from the laptop (for the dealer visit):**
+**Option A – same Wi-Fi or phone hotspot (recommended for the dealer visit).** No internet tunnel, lowest latency, and nobody outside the hotspot can reach it.
 ```bash
-brew install cloudflared
-cloudflared tunnel --url http://localhost:8080    # prints https://<random>.trycloudflare.com
+npm run cert     # self-signed certificate for the laptop's current IP; re-run after joining a new network
+npm start        # prints https://<laptop-ip>:8443/mic
 ```
-Open `https://<random>.trycloudflare.com/mic` on the phone. Anyone with the link can use your Gemini key, so stop the tunnel after the visit.
+Connect the laptop to the phone's hotspot (or the same Wi-Fi), open the printed link on the phone, tap **Advanced → Proceed** on the certificate warning once, then allow the microphone. The dashboard's **📱 Phone** QR codes point at this address automatically.
+
+**Option B – quick tunnel over the internet.**
+```bash
+npm run tunnel   # cloudflared; prints https://<random>.trycloudflare.com
+```
+Open `https://<random>.trycloudflare.com/mic` on the phone. Set `PUBLIC_URL` to that address so the QR codes use it. Anyone with the link can use your Gemini key, so stop the tunnel after the visit. Some networks' DNS blocks `trycloudflare.com` (the laptop's current network does); use Option A there.
 
 **Cloud Run:**
 ```bash
@@ -98,3 +106,4 @@ Keep one instance: the store lives in memory.
 - **Very loud bay**: switch `/mic` to push-to-talk. Hold, speak, release.
 - **"agent error" on the pill**: check the key and model name; `GET /healthz` shows the model.
 - **Phone mic does nothing**: the page must be HTTPS, and the browser must have mic permission.
+- **Phone can't open the LAN link**: laptop and phone must be on the same network, and some office Wi-Fi blocks device-to-device traffic. Use the phone's hotspot. If the laptop's IP changed, run `npm run cert` again and restart.

@@ -6,7 +6,9 @@
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "test": "node --test test/*.test.js",
-    "scenarios": "node scenarios/run.js"
+    "scenarios": "node scenarios/run.js",
+    "cert": "node scripts/cert.js",
+    "tunnel": "cloudflared tunnel --url http://localhost:8080"
   },
   "author": "",
   "license": "ISC",

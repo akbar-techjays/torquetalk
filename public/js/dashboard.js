@@ -258,8 +258,12 @@ $('recBtn').onclick = () => {
   const label = recording ? '' : prompt('Label for this recording (e.g. job3-tanglish-mani):', 'take') || 'take';
   conn.send({ type: 'record', on: !recording, label });
 };
-$('phoneBtn').onclick = () => {
-  const base = location.origin;
+$('phoneBtn').onclick = async () => {
+  // On the laptop (localhost) the QR must point at an address the phone can reach.
+  let base = location.origin;
+  if (['localhost', '127.0.0.1'].includes(location.hostname)) {
+    try { base = (await (await fetch('/api/links')).json()).base || base; } catch {}
+  }
   const links = { Mic: `${base}/mic`, Cust: `${base}/approve?role=customer`, Mgr: `${base}/approve?role=manager` };
   for (const [k, url] of Object.entries(links)) {
     $(`url${k}`).textContent = url;

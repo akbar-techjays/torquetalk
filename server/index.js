@@ -1,6 +1,8 @@
 // HTTP + WebSocket server. Pages: /mic (phone at the bike), /dashboard (laptop), /approve (customer / manager phones).
 import 'dotenv/config';
 import http from 'node:http';
+import https from 'node:https';
+import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -28,8 +30,32 @@ app.get('/', (_req, res) => res.redirect('/dashboard'));
 app.get('/healthz', (_req, res) => res.json({ ok: true, model: MODEL }));
 app.get('/api/state', (_req, res) => res.json(workshop.view()));
 
+// LAN addresses, so phones on the same Wi-Fi/hotspot can reach the laptop without a tunnel.
+const lanIps = () => Object.values(os.networkInterfaces()).flat()
+  .filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address);
+const HTTPS_PORT = Number(process.env.HTTPS_PORT || 8443);
+const certDir = path.join(root, 'certs');
+const hasCert = fs.existsSync(path.join(certDir, 'key.pem')) && fs.existsSync(path.join(certDir, 'cert.pem'));
+
+// Links for the phone QR codes: PUBLIC_URL (tunnel / Cloud Run) wins, else the LAN HTTPS address.
+app.get('/api/links', (_req, res) => {
+  const base = process.env.PUBLIC_URL?.replace(/\/$/, '')
+    || (hasCert && lanIps()[0] ? `https://${lanIps()[0]}:${HTTPS_PORT}` : null);
+  res.json({ base });
+});
+
 const server = http.createServer(app);
-const wss = new WebSocketServer({ server, path: '/ws' });
+const wss = new WebSocketServer({ noServer: true });
+const upgrade = (req, socket, head) => {
+  if (new URL(req.url, 'http://x').pathname !== '/ws') return socket.destroy();
+  wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+};
+server.on('upgrade', upgrade);
+const secure = hasCert ? https.createServer({
+  key: fs.readFileSync(path.join(certDir, 'key.pem')),
+  cert: fs.readFileSync(path.join(certDir, 'cert.pem')),
+}, app) : null;
+secure?.on('upgrade', upgrade);
 
 // ---------- shared state ----------
 let live = null;        // the one Gemini Live session
@@ -174,4 +200,7 @@ wss.on('connection', (ws, req) => {
 server.listen(PORT, () => {
   console.log(`TorqueTalk on http://localhost:${PORT}  (model ${MODEL})`);
   console.log(`  dashboard: /dashboard   phone mic: /mic   approvals: /approve?role=customer | manager`);
+});
+secure?.listen(HTTPS_PORT, () => {
+  for (const ip of lanIps()) console.log(`  phones on the same Wi-Fi/hotspot: https://${ip}:${HTTPS_PORT}/mic  (accept the certificate warning once)`);
 });

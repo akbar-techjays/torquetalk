@@ -2,11 +2,18 @@
 import { EventEmitter } from 'node:events';
 import { GoogleGenAI, Modality } from '@google/genai';
 
+// Gemini Live paid-tier rates, USD per 1M tokens (Google AI pricing page, checked Dec 2026; override in .env).
+// Every model turn re-bills the whole conversation as prompt tokens, so cost is counted from usageMetadata, not minutes.
 const PRICE = {
-  usdPerMinIn: Number(process.env.PRICE_USD_PER_MIN_IN || 0.005),
-  usdPerMinOut: Number(process.env.PRICE_USD_PER_MIN_OUT || 0.018),
+  textIn: Number(process.env.PRICE_USD_PER_M_TEXT_IN || 0.75),
+  audioIn: Number(process.env.PRICE_USD_PER_M_AUDIO_IN || 3),
+  audioOut: Number(process.env.PRICE_USD_PER_M_AUDIO_OUT || 12),
+  textOut: Number(process.env.PRICE_USD_PER_M_TEXT_OUT || 4.5), // thinking + text output
   inrPerUsd: Number(process.env.INR_PER_USD || 88),
 };
+
+// "Done", "saved", "mark aachu", "panniyachu", "ho gaya … kar diya" — the agent saying work is recorded.
+const DONE_CLAIM = /\b(mark aachu|mark pann(i|it)?aachu|panniyachu|panniyaachu|save aachu|saved|update aachu|kar diya|ho gaya|done)\b/i;
 
 export class LiveSession extends EventEmitter {
   constructor(agent, { apiKey, model, voice, onlyAudio = true } = {}) {
@@ -19,7 +26,7 @@ export class LiveSession extends EventEmitter {
     this.handle = null;
     this.closedByUser = false;
     this.retries = 0;
-    this.metrics = { turns: 0, toolCalls: 0, toolMs: [], audioInBytes: 0, audioOutBytes: 0, tokens: 0, startedAt: Date.now() };
+    this.metrics = { turns: 0, toolCalls: 0, toolMs: [], audioInBytes: 0, audioOutBytes: 0, tokens: 0, usd: 0, startedAt: Date.now() };
     this.turn = null;
     this.onlyAudio = onlyAudio;
   }
@@ -32,7 +39,12 @@ export class LiveSession extends EventEmitter {
       inputAudioTranscription: { customVocabulary: this.agent.vocabulary() },
       outputAudioTranscription: {},
       sessionResumption: this.handle ? { handle: this.handle } : {},
-      contextWindowCompression: { slidingWindow: {} },
+      // Every model call re-bills the whole context, and old speech audio is most of the cost. The job sheet lives on
+      // the server (tools read it fresh), so a short rolling window of recent talk is enough.
+      contextWindowCompression: {
+        triggerTokens: String(process.env.CONTEXT_TRIGGER_TOKENS || 4000),
+        slidingWindow: { targetTokens: String(process.env.CONTEXT_TARGET_TOKENS || 2800) },
+      },
       realtimeInputConfig: {
         automaticActivityDetection: { silenceDurationMs: Number(process.env.VAD_SILENCE_MS || 450), prefixPaddingMs: 100 },
       },
@@ -104,21 +116,49 @@ export class LiveSession extends EventEmitter {
     this.session.sendRealtimeInput({ text: event ? `${text}\nEVENT: ${event}` : text });
   }
 
-  /** System events (customer/manager decisions). Not counted as the mechanic's yes. */
+  /** System events (customer/manager decisions, briefings). Not counted as the user's yes. Their answer is spoken. */
   sendEvent(text) {
     if (!this.session) return;
+    this.startTurn('event');
+    this.turn.loud = true;
     this.session.sendRealtimeInput({ text: `EVENT: ${text}` });
+  }
+
+  /**
+   * Hands-free mode: a turn is heard only if it ran a tool whose result must be spoken (finish read-back, a question,
+   * an answer) or it answers an EVENT. Noting work, filling the form and small talk stay silent.
+   */
+  muted() { return this.agent.quiet && !this.turn?.loud; }
+
+  /**
+   * Transaction safety: if the agent told the mechanic something was done or saved in a turn where nothing was
+   * proposed or saved, correct it at once instead of leaving a false "done" on the record.
+   */
+  checkClaim() {
+    const said = (this.turn?.agentText || '').trim();
+    if (!said || /\?\s*$/.test(said) || this.agent.role !== 'mechanic' || this.agent.quiet) return;
+    const acted = this.turn.tools.length > 0; // any tool: job-sheet summaries say "done by Mani" legitimately
+    if (!acted && DONE_CLAIM.test(said) && !/already|munnadiye|pehle/i.test(said)) {
+      // The tool call can land just before or after the words; only correct when nothing ran around the claim.
+      const t = Date.now();
+      setTimeout(() => {
+        if ((this.lastToolAt || 0) >= t - 4000 || !this.session) return;
+        this.emit('claim', said);
+        this.sendEvent(`You just told the mechanic it was done ("${said.slice(0, 80)}") but NOTHING was saved. Say "Sorry, innum save aagala" in their language and call propose_update for what they reported now.`);
+      }, 1500);
+    }
   }
 
   startTurn(kind) {
     if (!this.turn || this.turn.answered) this.turn = { kind, t0: Date.now(), answered: false, tools: [] };
+    else if (kind === 'text') { this.turn.t0 = Date.now(); this.turn.lastUserAt = null; }
   }
 
   async onMessage(m) {
     if (m.setupComplete) this._ready?.();
     if (m.sessionResumptionUpdate?.resumable && m.sessionResumptionUpdate.newHandle) this.handle = m.sessionResumptionUpdate.newHandle;
     if (m.goAway) this.emit('status', { state: 'goaway', timeLeft: m.goAway.timeLeft });
-    if (m.usageMetadata?.totalTokenCount) this.metrics.tokens += m.usageMetadata.totalTokenCount;
+    if (m.usageMetadata) this.addUsage(m.usageMetadata);
 
     const sc = m.serverContent;
     if (sc) {
@@ -129,12 +169,19 @@ export class LiveSession extends EventEmitter {
         this.turn.lastUserAt = Date.now();
         this.emit('transcript', { who: 'user', text: sc.inputTranscription.text });
       }
-      if (sc.outputTranscription?.text) this.emit('transcript', { who: 'agent', text: sc.outputTranscription.text });
+      if (sc.outputTranscription?.text) {
+        if (!this.turn) this.startTurn('voice');
+        this.turn.agentText = (this.turn.agentText || '') + sc.outputTranscription.text;
+        if (this.muted()) this.turn.mutedText = (this.turn.mutedText || '') + sc.outputTranscription.text;
+        else this.emit('transcript', { who: 'agent', text: sc.outputTranscription.text });
+      }
       if (sc.interrupted) this.emit('interrupted');
       for (const part of sc.modelTurn?.parts || []) {
         if (part.inlineData?.data && part.inlineData.mimeType?.startsWith('audio/')) {
           const buf = Buffer.from(part.inlineData.data, 'base64');
           this.metrics.audioOutBytes += buf.length;
+          if (!this.turn) this.startTurn('voice');
+          if (this.muted()) { this.metrics.mutedBytes = (this.metrics.mutedBytes || 0) + buf.length; continue; }
           if (this.turn && !this.turn.answered) {
             this.turn.answered = true;
             this.turn.firstAudioMs = Date.now() - (this.turn.lastUserAt || this.turn.t0);
@@ -143,10 +190,17 @@ export class LiveSession extends EventEmitter {
         }
       }
       if (sc.turnComplete) {
-        if (this.turn) {
+        // A tool call ends the model's turn before it speaks the result; keep timing until the spoken answer.
+        const afterTool = this.turn && !this.turn.answered && this.turn.tools.length && !this.turn.waitedOnce;
+        if (afterTool) this.turn.waitedOnce = true;
+        else if (this.turn) {
+          this.checkClaim();
+          if (this.turn.mutedText) this.emit('muted', this.turn.mutedText);
+          const missed = this.agent.missedAction?.(this.turn.tools);
           this.metrics.turns++;
           this.emit('turn', { serverFirstAudioMs: this.turn.firstAudioMs ?? null, tools: this.turn.tools, toolMs: this.turn.tools.reduce((s, t) => s + t.ms, 0) });
           this.turn = null;
+          if (missed) this.sendEvent(missed);
         }
         this.emit('metrics', this.summary());
       }
@@ -161,9 +215,11 @@ export class LiveSession extends EventEmitter {
         let result;
         try { result = this.agent.run(fc.name, fc.args || {}); } catch (e) { result = { ok: false, error: e.message }; }
         const ms = Date.now() - t0;
+        this.lastToolAt = Date.now();
         this.metrics.toolCalls++;
         this.metrics.toolMs.push(ms);
         this.turn?.tools.push({ name: fc.name, ms });
+        if (this.turn && this.agent.isLoud?.(fc.name, result) !== false) this.turn.loud = true;
         this.emit('tool', { name: fc.name, args: fc.args, result, ms });
         responses.push({ id: fc.id, name: fc.name, response: { output: result } });
       }
@@ -179,10 +235,22 @@ export class LiveSession extends EventEmitter {
     while (this.agent.lastUserInputAt <= createdAt && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
   }
 
+  addUsage(u) {
+    const by = (list, mod) => (list || []).filter((d) => d.modality === mod).reduce((a, d) => a + (d.tokenCount || 0), 0);
+    const audioIn = by(u.promptTokensDetails, 'AUDIO');
+    const textIn = (u.promptTokenCount || 0) - audioIn;
+    const audioOut = by(u.responseTokensDetails, 'AUDIO');
+    const textOut = (u.responseTokenCount || 0) - audioOut + (u.thoughtsTokenCount || 0);
+    this.metrics.tokens += u.totalTokenCount || 0;
+    const c = (this.metrics.cost ??= { textIn: 0, audioIn: 0, audioOut: 0, textOut: 0, calls: 0 });
+    c.textIn += textIn * PRICE.textIn / 1e6; c.audioIn += audioIn * PRICE.audioIn / 1e6; c.audioOut += audioOut * PRICE.audioOut / 1e6; c.textOut += textOut * PRICE.textOut / 1e6; c.calls++;
+    this.metrics.usd += (textIn * PRICE.textIn + audioIn * PRICE.audioIn + audioOut * PRICE.audioOut + textOut * PRICE.textOut) / 1e6;
+  }
+
   summary() {
     const minIn = this.metrics.audioInBytes / 32000 / 60;
     const minOut = this.metrics.audioOutBytes / 48000 / 60;
-    const inr = (minIn * PRICE.usdPerMinIn + minOut * PRICE.usdPerMinOut) * PRICE.inrPerUsd;
+    const inr = this.metrics.usd * PRICE.inrPerUsd;
     const toolMs = this.metrics.toolMs;
     return {
       turns: this.metrics.turns,

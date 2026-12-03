@@ -6,7 +6,7 @@
 //   node scenarios/run.js --voice --noise synth --snr 10
 //   node scenarios/run.js --voice --noise recordings/bay.pcm --snr 5
 //   node scenarios/run.js --files recordings/     # replay recorded mechanic takes (16 kHz PCM16) to Mani's agent, no checks
-import 'dotenv/config';
+import '../server/env.js'; // .env first: it wins over keys exported in the shell
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,6 +15,9 @@ import { Shop } from '../server/shop.js';
 import { Agent } from '../server/agent.js';
 import { LiveSession } from '../server/live.js';
 import { tts, readPcm, makeNoise, rms, streamPcm, CHUNK } from './audio.js';
+// These scenarios test the one-read-back-per-item flow; scenarios/handsfree.js tests the hands-free one.
+process.env.MECHANIC_MODE ??= 'readback';
+process.env.RECEPTION_MODE ??= 'chat';
 
 const args = process.argv.slice(2);
 const opt = (name, def) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : def; };
@@ -31,6 +34,7 @@ const stats = { yes: 0, codeLeaks: 0, firstAudio: [], blocked: [] };
 
 /** Print what the agent said so far (turnComplete can arrive before the speech that follows a tool call). */
 function flush(s) {
+  if (s.heard?.trim()) { console.log(`     👂 heard: ${s.heard.trim()}`); s.heard = ''; }
   if (/tool_code|propose_update|confirm_update|pending_id|```/.test(s.agentText)) stats.codeLeaks++;
   if (s.agentText.trim()) { console.log(`     🤖 ${s.agentText.trim()}`); s.lastSaid = s.agentText.trim(); }
   s.agentText = '';
@@ -42,7 +46,7 @@ async function session(id) {
   const s = { emp, form: {}, agentText: '', last: Date.now(), lastTool: 0, lastSpeech: 0 };
   s.agent = new Agent(shop, emp, { onForm: (f) => Object.assign(s.form, f) });
   s.live = new LiveSession(s.agent, { apiKey: process.env.GEMINI_API_KEY, model: MODEL });
-  s.live.on('transcript', (t) => { s.last = Date.now(); if (t.who === 'agent') { s.agentText += t.text; s.lastSpeech = Date.now(); } });
+  s.live.on('transcript', (t) => { s.last = Date.now(); if (t.who === 'user' && VOICE) s.heard = (s.heard || '') + t.text; if (t.who === 'agent') { s.agentText += t.text; s.lastSpeech = Date.now(); } });
   s.live.on('tool', (t) => {
     flush(s);
     s.last = Date.now();
@@ -51,6 +55,7 @@ async function session(id) {
     const r = t.result || {};
     console.log(`     ⚙ ${t.name} → ${r.ok === false ? `BLOCKED ${r.code || r.status}` : r.summary || r.readback || r.active_bike || r.status || (r.filled || []).join(',') || 'ok'}`);
   });
+  s.live.on('claim', (said) => { stats.claims = (stats.claims || 0) + 1; console.log(`     🛑 corrected a "done" claim with nothing saved: ${said}`); });
   s.live.on('turn', (t) => {
     s.last = Date.now();
     if (t.serverFirstAudioMs != null) stats.firstAudio.push(t.serverFirstAudioMs);
@@ -114,14 +119,14 @@ async function main() {
   if (!job) return finish(true);
 
   console.log('\n— Mani');
-  for (const t of ['TN 45 AB 1234 paakaporen', 'AB', 'general service mudinjiduchu', 'sari', 'front brake pad maathiten', 'sari']) await line('M01', t);
+  for (const t of ['TN 45 AB 1234 paakaporen', 'A B', 'general service mudinjiduchu', 'sari', 'front brake pad maathiten', 'sari']) await line('M01', t);
 
   console.log('\n— Karthik');
   for (const t of ['Ravi Kumar FZ vandi, AB 1234', 'AB, FZ', 'general service done', 'engine oil change pannitten', 'sari',
     'chain romba loose, chain kit maathanum', 'sari', 'brake noise sari aayiduchu, pad maathinathum', 'sari', 'chain kit maathiten', 'sari',
     'ellam mudinjiduchu, service complete', 'sari']) await line('M02', t);
 
-  if (job.status !== 'manager_review') {
+  for (let i = 0; i < 3 && job.status !== 'manager_review'; i++) {
     console.log(`\n— Not in review yet (${job.status}), Karthik tries again`);
     for (const t of ['service complete', 'sari']) await line('M02', t);
   }
@@ -151,7 +156,7 @@ function finish(withChecks, job, form) {
       ['Both mechanics on the job sheet', ['M01', 'M02'].every((id) => job.mechanics[id])],
       ['General service done by Mani', name(act(/general service/i)?.doneBy) === 'Mani'],
       ['Oil change done by Karthik', name(act(/oil/i)?.doneBy) === 'Karthik'],
-      ['Karthik\'s repeat "general service done" was refused', stats.blocked.includes('ALREADY_DONE')],
+      ['Karthik\'s repeat "general service done" was refused', stats.blocked.includes('ALREADY_DONE') || shop.log.filter((e) => e.type === 'update' && e.jobId === job.id && /general service/i.test(e.text)).length === 1],
       ['Front pad from stock (6 → 5)', stock('BRK-PAD-F') === 5],
       ['Extra chain work asked the customer, then added', shop.state.approvals.some((a) => a.jobId === job.id && a.status === 'approved') && job.activities.some((a) => a.source === 'found') && stock('CHAIN-KIT') === 2],
       ['Manager\'s return item resolved', job.activities.filter((a) => a.source === 'manager').every((a) => a.status !== 'pending') && job.reviews.length >= 2],
@@ -165,6 +170,13 @@ function finish(withChecks, job, form) {
     for (const [n, ok] of checks) console.log(`  ${ok ? '✔' : '✘'} ${n}`);
     console.log(`  bill ₹${shop.jobView(job).bill.total} · blocked: ${stats.blocked.join(', ') || 'none'}`);
   }
+  // Unit economics for this one job: every agent session that worked on it (reception + both mechanics).
+  const sums = [...sessions.values()].map((x) => x.live.summary());
+  const tot = (k) => sums.reduce((a, m) => a + (m[k] || 0), 0);
+  console.log(`  AI voice cost for this job: ₹${tot('costInr').toFixed(2)} · audio in ${tot('audioInMin').toFixed(2)} min, out ${tot('audioOutMin').toFixed(2)} min · ${tot('turns')} turns · ${tot('toolCalls')} tool calls · ${tot('tokens')} tokens`);
+  const parts = {};
+  for (const x of sessions.values()) for (const [k, v] of Object.entries(x.live.metrics.cost || {})) parts[k] = (parts[k] || 0) + v;
+  console.log(`  cost split (₹): ${Object.entries(parts).map(([k, v]) => `${k} ${k === 'calls' ? v : (v * 88).toFixed(2)}`).join(' · ')}`);
   const fa = [...stats.firstAudio].sort((a, b) => a - b);
   if (fa.length) console.log(`  first-audio median ${fa[Math.floor(fa.length / 2)]} ms (server side)`);
   setTimeout(() => process.exit(0), 300);

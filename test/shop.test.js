@@ -1,3 +1,5 @@
+// The tests below written for the one-read-back-per-item flow run in that mode; the hands-free tests pass mode: 'capture'.
+process.env.MECHANIC_MODE = 'readback';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -355,4 +357,232 @@ test('"maathanum" (needs changing) makes a stock part extra work; "rear brake" n
   agent.noteUserInput('rear brake check panniten');
   assert.equal(agent.run('propose_update', { kind: 'activity_done', activity: 'rear brake check' }).code, 'NOT_IN_JOB');
   assert.equal(job.activities.length, 3);
+});
+
+test('extra work naming a stock part quotes the part too; a loose word does not add one', () => {
+  const shop = fresh();
+  intake(shop);
+  const ctx = mech(shop);
+  shop.setActiveBike(ctx, '', 'V1');
+  const p = shop.propose(ctx, { kind: 'add_work', description: 'Chain kit change' });
+  assert.ok(p.ok, p.say);
+  assert.match(p.readback, /Chain sprocket kit/);
+  shop.cancel(ctx, p.pending_id);
+  const q = shop.propose(ctx, { kind: 'add_work', description: 'Clutch overhaul' });
+  assert.ok(q.ok, q.say);
+  assert.doesNotMatch(q.readback, /plate set/);
+});
+
+test('a yes joined to the next update saves the previous read-back; "illa … done" does not', () => {
+  const shop = fresh();
+  const job = intake(shop);
+  const ctx = mech(shop);
+  shop.setActiveBike(ctx, '', 'V1');
+  const p = shop.propose(ctx, { kind: 'activity_done', activity: 'General service' });
+  assert.ok(p.ok);
+  say(ctx, 'Haan. Spark plug badal diya');
+  const q = shop.propose(ctx, { kind: 'add_part', part: 'spark plug' });
+  assert.ok(q.ok);
+  assert.match(q.also_saved, /General service/);
+  assert.equal(job.activities.find((a) => a.name === 'General service').status, 'done');
+  say(ctx, 'illa, engine oil change done');
+  const r = shop.propose(ctx, { kind: 'activity_done', activity: 'Engine oil change' });
+  assert.equal(r.also_saved, undefined);
+  assert.ok(!job.lines.some((l) => /spark/i.test(l.name)));
+});
+
+test('"FZ" alone answers the twin-plate question; a phone read back with an extra digit keeps the number on record', async () => {
+  const shop = fresh();
+  intake(shop);
+  const agent = new Agent(shop, emp(shop, 'M02'));
+  assert.equal(agent.run('set_active_bike', { query: 'AB 1234' }).status, 'ambiguous');
+  await tick();
+  assert.match(agent.noteUserInput('FZ') || '', /TN45AB1234/);
+  const rec = new Agent(shop, emp(shop, 'R01'), { onForm: (f) => { rec.form = f; } });
+  rec.run('lookup_vehicle', { vehicle_id: 'V1' });
+  rec.run('fill_job_fields', { phone: '90000000001' });
+  assert.equal(rec.form.phone, '9000000001');
+});
+
+test('reception: a look-alike plate filled without lookup is asked first; the answer fixes the form; a model clash blocks the job', async () => {
+  const shop = fresh();
+  let form = {};
+  const rec = new Agent(shop, emp(shop, 'R01'), { onForm: (f) => Object.assign(form, f) });
+  const r = rec.run('fill_job_fields', { number: 'TN45AV1234', owner: 'Ravi Kumar', model: 'FZ-S FI' });
+  assert.equal(r.status, 'ask_plate');
+  assert.equal(form.number, undefined);
+  await tick();
+  assert.match(rec.noteUserInput('AB thaan, FZ vandi') || '', /TN45AB1234/);
+  assert.equal(form.number, 'TN45AB1234');
+  const bad = shop.createJob({ number: 'TN45AV1234', owner: 'Ravi Kumar', phone: '9000000001', model: 'FZ-S FI', complaints: ['General service'] }, emp(shop, 'R01'));
+  assert.equal(bad.ok, false);
+  assert.match(bad.error, /TN45AB1234/);
+});
+
+test('reception keeps a near plate as said (5679 is not 5678) and never swaps it for the one on record', () => {
+  const shop = fresh();
+  const near = shop.lookupVehicle('TN37CD5679');
+  assert.equal(near.status, 'new_vehicle');
+  assert.equal(near.number, 'TN37CD5679');
+  assert.equal(near.similar.number, 'TN37CD5678');
+  assert.equal(shop.lookupVehicle('TN 37 CD 5678').status, 'match');
+  const forms = [];
+  const a = new Agent(shop, emp(shop, 'R01'), { onForm: (f) => forms.push(f) });
+  a.run('lookup_vehicle', { number: 'TN37CD5678' });
+  a.run('fill_job_fields', { number: 'TN37CD5678', owner: 'Priya' });
+  a.run('fill_job_fields', { number: 'TN37CD5679' }); // customer corrects the last digit
+  a.run('fill_job_fields', { phone: '900000003' }); // partial phone: no longer falls back to the old bike's number
+  assert.deepEqual(forms.map((f) => f.number).filter(Boolean), ['TN37CD5678', 'TN37CD5679']);
+  assert.equal(forms.at(-1).phone, '900000003');
+  // A plate re-typed with digits dropped still snaps back to the looked-up one.
+  a.run('lookup_vehicle', { number: 'TN37CD5678' });
+  a.run('fill_job_fields', { number: 'TN37CD56' });
+  assert.equal(forms.at(-1).number, 'TN37CD5678');
+});
+
+// ---------- hands-free flow ----------
+const capture = (shop, id) => new Agent(shop, emp(shop, id), { mode: 'capture' });
+
+test('hands-free: two mechanics note work silently; nothing is saved until each says finished; the last one sends it to the manager', () => {
+  const shop = fresh();
+  const job = intake(shop); // General service, Front brake noise, Engine oil change
+  const mani = capture(shop, 'M01');
+  const karthik = capture(shop, 'M02');
+  assert.equal(mani.run('set_active_bike', { vehicle_id: 'V1' }).ok, true);
+  assert.equal(karthik.run('set_active_bike', { vehicle_id: 'V1' }).ok, true);
+
+  mani.noteUserInput('general service mudinjiduchu, air filter maathiten');
+  const n = mani.run('note_work', { items: [{ kind: 'activity_done', activity: 'general service' }, { kind: 'add_part', part: 'air filter' }] });
+  assert.equal(n.ok, true);
+  mani.run('note_work', { items: [{ kind: 'activity_done', activity: 'general service' }] }); // said twice: still one note
+  assert.equal(job.notes.filter((x) => x.by === 'M01').length, 2);
+  assert.equal(job.activities.find((a) => a.name === 'General service').status, 'pending'); // noted, not saved
+  assert.equal(job.lines.length, 0);
+  assert.equal(mani.isLoud('note_work', n), false);
+
+  karthik.noteUserInput('front brake pad maathiten, brake noise sari aachu');
+  karthik.run('note_work', { items: [{ kind: 'add_part', part: 'front brake pad' }, { kind: 'activity_done', activity: 'front brake noise' }] });
+
+  // Mani finishes first: Karthik is still on the bike, so the engine oil is not Mani's question.
+  const f = mani.run('finish_work');
+  assert.equal(f.ok, true, f.say);
+  assert.match(f.readback, /General service done/);
+  assert.match(f.readback, /Air filter/);
+  assert.match(f.readback, /Karthik still working/);
+  say(mani.ctx, 'sari');
+  const c = mani.run('confirm_update', { pending_id: f.pending_id });
+  assert.equal(c.ok, true, c.say);
+  assert.equal(c.sent_to_manager, false);
+  assert.equal(job.activities.find((a) => a.name === 'General service').status, 'done');
+  assert.equal(job.lines.length, 1);
+  assert.equal(job.status, 'in_service');
+
+  // Karthik finishes with the engine oil still open: it is asked before anything is saved.
+  const q = karthik.run('finish_work');
+  assert.equal(q.code, 'QUESTIONS');
+  assert.match(q.questions.join(' '), /Engine oil change/);
+  assert.equal(job.lines.length, 1);
+  karthik.noteUserInput('oil change um panniten');
+  karthik.run('note_work', { items: [{ kind: 'activity_done', activity: 'engine oil change' }, { kind: 'add_part', part: 'engine oil' }] });
+  const f2 = karthik.run('finish_work');
+  assert.equal(f2.ok, true, f2.say);
+  assert.match(f2.readback, /goes to the manager/);
+  say(karthik.ctx, 'sari');
+  const c2 = karthik.run('confirm_update', { pending_id: f2.pending_id });
+  assert.equal(c2.sent_to_manager, true, JSON.stringify(c2.waiting));
+  assert.equal(job.status, 'manager_review');
+  assert.equal(job.activities.every((a) => a.status === 'done'), true);
+});
+
+test('hands-free: a correction removes the wrong note; extra work can go to the customer at once; no yes = nothing saved', () => {
+  const shop = fresh();
+  const job = intake(shop);
+  const mani = capture(shop, 'M01');
+  mani.run('set_active_bike', { vehicle_id: 'V1' });
+  mani.noteUserInput('air filter maathiten, illa illa, oil filter');
+  mani.run('note_work', { items: [{ kind: 'add_part', part: 'air filter' }] });
+  mani.run('note_work', { items: [{ kind: 'add_part', part: 'oil filter' }] });
+  assert.equal(mani.run('remove_note', { what: 'air filter' }).ok, true);
+  assert.deepEqual(job.notes.map((n) => n.sku), ['OIL-FLT']);
+
+  mani.noteUserInput('chain kit maathanum');
+  mani.run('note_work', { items: [{ kind: 'add_work', description: 'chain kit change' }] });
+  const extra = job.notes.find((n) => n.customer);
+  assert.ok(extra);
+  assert.equal(shop.askNow(job.id, extra.id, emp(shop, 'M01')).ok, true);
+  assert.equal(shop.state.approvals.filter((a) => a.jobId === job.id && a.status === 'waiting').length, 1);
+
+  mani.noteUserInput('ellam mudinjiduchu');
+  const f = mani.run('finish_work');
+  assert.equal(f.code, 'QUESTIONS'); // three complaints still open
+  assert.equal(job.lines.length, 0); // nothing saved; the chain kit waits for the customer before stock is taken
+});
+
+test('hands-free: finish read-back needs a spoken yes; "illa" saves nothing', () => {
+  const shop = fresh();
+  const job = intake(shop, { ...FORM, complaints: ['General service'] });
+  const mani = capture(shop, 'M01');
+  mani.run('set_active_bike', { vehicle_id: 'V1' });
+  mani.noteUserInput('general service done');
+  mani.run('note_work', { items: [{ kind: 'activity_done', activity: 'general service' }] });
+  const f = mani.run('finish_work');
+  assert.equal(mani.run('confirm_update', { pending_id: f.pending_id }).code, 'WAIT_FOR_YES');
+  say(mani.ctx, 'illa, innum irukku');
+  assert.equal(mani.run('confirm_update', { pending_id: f.pending_id }).ok, false);
+  assert.equal(job.activities[0].status, 'pending');
+  assert.equal(job.status, 'received');
+});
+
+test('manager: open a job by voice, hear the flags, approve with a spoken yes; the customer gets the bill and an offer up to the limit', () => {
+  const shop = fresh();
+  const job = intake(shop, { ...FORM, complaints: ['General service'] });
+  const ctx = mech(shop);
+  shop.setActiveBike(ctx, '', 'V1');
+  update(shop, ctx, { kind: 'activity_done', activity: 'general service' });
+  shop.counterIssue(job.id, 'SPARK-PLUG', emp(shop, 'G01'));
+  update(shop, ctx, { kind: 'add_part', part: 'spark plug' }); // bills the counter part
+  update(shop, ctx, { kind: 'service_complete' });
+  assert.equal(job.status, 'manager_review');
+
+  const boss = new Agent(shop, emp(shop, 'G01'));
+  assert.equal(boss.run('open_job', { query: '1234' }).job_id, job.id); // two bikes end in 1234; only AB has a job
+  const r = boss.run('open_job', { query: 'TN45AB1234' });
+  assert.equal(r.ok, true, r.say);
+  assert.equal(r.job_id, job.id);
+  assert.ok(Array.isArray(r.flags));
+  assert.match(shop.managerBrief(job), /TN45AB1234/);
+  const d = boss.run('decide', { decision: 'approve' });
+  assert.equal(d.ok, true, d.say);
+  assert.equal(boss.run('confirm_update', { pending_id: d.pending_id }).code, 'WAIT_FOR_YES');
+  say(boss.ctx, 'sari, anuppu');
+  assert.equal(boss.run('confirm_update', { pending_id: d.pending_id }).ok, true);
+  assert.equal(job.status, 'customer_notified');
+
+  const before = job.discountPct;
+  const offer = shop.customerRespond(job.token, 'query', 'konjam discount kudunga');
+  assert.equal(offer.ok, true);
+  assert.equal(offer.offer.pct, 5);
+  assert.equal(job.discountPct, 5);
+  assert.equal(before, 0);
+  assert.equal(job.status, 'customer_notified');
+  shop.customerRespond(job.token, 'query', 'innum konjam kammi pannunga'); // beyond the limit: the manager decides
+  assert.equal(job.status, 'manager_review');
+});
+
+test('front desk hands-free: fills silently, "done" reads the form back, a spoken yes submits it', () => {
+  const shop = fresh();
+  let submitted = 0;
+  const desk = new Agent(shop, emp(shop, 'R01'), { mode: 'quiet', onForm: () => {}, onSubmit: () => submitted++ });
+  assert.equal(desk.isLoud('fill_job_fields', { ok: true }), false);
+  desk.run('fill_job_fields', { number: 'TN07CD1595', owner: 'Akbar', complaints: ['Front brake issue'] });
+  assert.equal(desk.run('review_form').code, 'MISSING');
+  desk.setForm({ number: 'TN07CD1595', owner: 'Akbar', phone: '97156 26138', complaints: ['Front brake issue'] }); // screen, with a hand edit
+  desk.noteUserInput('ok job sheet podu');
+  assert.equal(desk.missedAction([]), 'The employee said the details are complete. Call review_form now.');
+  const r = desk.run('review_form');
+  assert.equal(r.ok, true, r.say);
+  assert.match(r.readback, /TN07CD1595/);
+  say(desk.ctx, 'sari');
+  assert.equal(desk.run('confirm_update', { pending_id: r.pending_id }).ok, true);
+  assert.equal(submitted, 1);
 });

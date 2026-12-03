@@ -56,7 +56,7 @@ export async function topbar({ title, onOpenJob } = {}) {
     <div id="notes" class="notes" hidden></div>
     <div id="menu" class="menu" hidden>
       <div class="me"><b>${esc(user.name)}</b><div class="muted" style="font-size:14px">${esc(user.id)} · ${esc(user.role)}</div></div>
-      ${user.role === 'manager' ? '<a href="/manager">📋 Manager</a><a href="/reception">🧾 Reception</a><a href="/mechanic">🔧 Mechanic</a>' : ''}
+      ${user.role === 'manager' ? '<a href="/manager">📋 Manager</a><a href="/activity">⚡ Agent activity</a><a href="/reception">🧾 Reception</a><a href="/mechanic">🔧 Mechanic</a>' : ''}
       <button id="logout">↪ Log out</button>
     </div>`;
   $('avatar').onclick = (e) => { e.stopPropagation(); $('notes').hidden = true; $('menu').hidden = !$('menu').hidden; };

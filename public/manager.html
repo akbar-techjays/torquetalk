@@ -75,6 +75,10 @@
   footer.foot { display: flex; justify-content: flex-end; padding-top: 8px; }
   .counter { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 13px; }
   .counter select { max-width: 100%; }
+  .mtalk { position: fixed; right: 16px; bottom: 16px; z-index: 30; min-height: 52px; padding: 0 18px; border-radius: 999px; font-weight: 800; box-shadow: var(--shadow); background: var(--accent); color: #fff; border: 0; }
+  .mdock { position: fixed; right: 16px; bottom: 80px; z-index: 30; width: min(420px, calc(100vw - 32px)); height: min(560px, 70vh); display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+  .mdock[hidden] { display: none; }
+  .mdock #mgrPanel { flex: 1; display: flex; min-height: 0; }
 </style>
 </head>
 <body>
@@ -84,8 +88,10 @@
     <aside class="queue" id="queue"></aside>
     <section class="review" id="review"><div class="card placeholder">Pick a bike from the list to review it.</div></section>
   </div>
-  <footer class="foot"><button id="reset" class="bad">Reset demo data</button></footer>
+  <footer class="foot" style="gap:10px"><a class="btn" href="/activity" style="padding:10px 14px;border:1px solid var(--line);border-radius:10px;font-weight:700">⚡ Agent activity</a><button id="reset" class="bad">Reset demo data</button></footer>
 </main>
+<button id="mgrTalk" class="mtalk" type="button">🎤 Ask TorqueTalk</button>
+<div id="mgrDock" class="mdock" hidden><div id="mgrPanel"></div></div>
 <dialog id="photoDlg"><img id="photoBig" alt="Job photo"><form method="dialog" style="text-align:right;margin-top:8px"><button>Close</button></form></dialog>
 <script type="module" src="/js/manager.js"></script>
 </body>

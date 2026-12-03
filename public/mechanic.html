@@ -38,6 +38,14 @@
   .bikes .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .bikes .plate { font-size: 18px; }
   .empty { text-align: center; color: var(--muted); padding: 30px 10px; line-height: 1.6; }
+  .bikeacts { display: flex; gap: 8px; margin: 8px 12px 0; flex-shrink: 0; }
+  .bikeacts button { flex: 1; min-height: 48px; font-weight: 700; }
+  .notes { margin: 8px 12px 0; padding: 8px 12px; border-radius: var(--radius); background: var(--panel); border: 1px dashed var(--line); flex-shrink: 0; max-height: 34vh; overflow-y: auto; }
+  .notes h4 { margin: 0 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .notes ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 15px; }
+  .notes .warn { color: var(--warn); font-size: 12px; }
+  .notes .ask { margin-left: 6px; font-size: 12px; padding: 2px 8px; min-height: 0; }
+  .notes .others { font-size: 12px; color: var(--muted); margin-top: 4px; }
   h3.sec { margin: 4px 0 0; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 </style>
 </head>
@@ -46,6 +54,8 @@
 <main>
   <section id="talk" class="pane flush">
     <button id="bikebar" class="bikebar none" type="button"></button>
+    <div id="bikeacts" class="bikeacts" hidden><button id="brief" type="button">▶ Briefing</button><button id="finish" class="ok" type="button">✓ I'm finished</button></div>
+    <div id="notes" class="notes" hidden></div>
     <div id="panel"></div>
   </section>
   <section id="job" class="pane" hidden></section>
@@ -57,7 +67,7 @@
   <button data-tab="bikes"><span class="ic">🏍</span>My bikes<span id="bikeBadge" class="badge-n" hidden></span></button>
 </nav>
 <script type="module">
-  import { topbar, connect, $, esc, rupees, toast, statusPill, time } from '/js/app.js';
+  import { topbar, connect, api, $, esc, rupees, toast, statusPill, time } from '/js/app.js';
   import { createAgentPanel } from '/js/agent-ui.js';
 
   const WORKABLE = ['received', 'in_service', 'returned'];
@@ -89,7 +99,7 @@
     placeholder: 'Type or tap 🎤…',
     recordButton: true,
     onPending: (p) => { if (p) showTab('talk'); },
-    hint: 'Tap <b>🎤</b> and say the bike number:<br><b>"TN 45 AB 1234 paakaporen"</b><br><br>Then say what you did:<br><b>"oil change mudinjiduchu"</b> · <b>"air filter maathiten"</b><br><b>"450 rupees ku mirror vaanginen"</b><br><br>Answer each question with <b>Sari</b> or <b>Illa</b>.',
+    hint: 'Tap <b>🎤</b> and say the bike number: <b>"TN 45 AB 1234 paakaporen"</b>. Press <b>▶ Briefing</b> to hear the work.<br><br>Then just work and talk: <b>"oil change mudinjiduchu"</b> · <b>"air filter maathiten"</b> · <b>"450 rupees ku mirror vaanginen"</b>. TorqueTalk stays quiet and notes it on screen.<br><br>When you are done say <b>"ellam mudinjiduchu"</b>: it reads everything back once – say <b>Sari</b>.',
   });
 
   function switchTo(job) {
@@ -104,7 +114,7 @@
     const job = board.jobs.find((j) => j.id === activeJobId);
     const mine = board.jobs.filter((j) => WORKABLE.includes(j.status))
       .sort((a, b) => (b.mechanics[me.id] ? 1 : 0) - (a.mechanics[me.id] ? 1 : 0) || a.createdAt - b.createdAt);
-    const key = JSON.stringify([activeJobId, job?.version, job?.status, mine.map((j) => [j.id, j.status, j.version])]);
+    const key = JSON.stringify([activeJobId, job?.version, job?.status, job?.notes, job?.mechanics, mine.map((j) => [j.id, j.status, j.version])]);
     if (key === lastRender) return;
     lastRender = key;
 
@@ -114,6 +124,14 @@
     bar.innerHTML = job
       ? `<span><span class="plate">${esc(job.vehicle.number)}</span><br><span class="sub">${esc(job.vehicle.model)} · ${pending ? `${pending} to do` : 'all done ✓'}</span></span><span class="sub">Job sheet ›</span>`
       : '<span>No bike selected<br><span class="sub">Say the number or pick one</span></span><span class="sub">My bikes ›</span>';
+    // Hands-free notes: what was heard, not saved until "ellam mudinjiduchu" + Sari.
+    $('bikeacts').hidden = !job;
+    const notes = (job?.notes || []).filter((n) => n.state === 'noted');
+    const mineN = notes.filter((n) => n.by === me.id);
+    const others = notes.filter((n) => n.by !== me.id);
+    $('notes').hidden = !job || (!mineN.length && !others.length);
+    $('notes').innerHTML = `<h4>Noted – saved when you finish</h4>${mineN.length ? `<ol>${mineN.map((n) => `<li>${esc(n.label)}${n.problem ? ' <span class="warn">⚠ will ask</span>' : ''}${n.customer ? ` <button class="ask sm" data-ask="${esc(n.id)}" type="button">Ask customer now</button>` : ''}</li>`).join('')}</ol>` : '<div class="others">Nothing from you yet.</div>'}
+      ${others.length ? `<div class="others">Others: ${others.map((n) => esc(n.label)).join(' · ')}</div>` : ''}`;
     $('jobBadge').hidden = !pending;
     $('jobBadge').textContent = pending;
     $('bikeBadge').hidden = !mine.length;
@@ -131,7 +149,7 @@
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span class="plate">${esc(v.number)}</span>${statusPill(job)}</div>
           <div class="sub">${esc(v.model)} · ${esc(v.owner)}${job.odometer ? ` · ${job.odometer.toLocaleString('en-IN')} km` : ''}${job.promisedAt ? ` · due ${esc(job.promisedAt)}` : ''}</div>
           <div class="progress"><i style="width:${job.activities.length ? Math.round(100 * doneN / job.activities.length) : 0}%"></i></div>
-          <div class="sub">${doneN} of ${job.activities.length} done · on this bike: ${job.mechanicList.map((m) => esc(m.name)).join(', ') || '—'}</div>
+          <div class="sub">${doneN} of ${job.activities.length} done · on this bike: ${job.mechanicList.map((m) => `${esc(m.name)} ${m.finishedAt ? '✓ finished' : '🔧 working'}`).join(', ') || '—'}</div>
         </div>
         ${lastReturn ? `<div class="alert bad"><b>Manager returned it:</b> ${esc(lastReturn.note)}</div>` : ''}
         ${waiting.map((a) => `<div class="alert warn">⏳ Waiting for customer: ${esc(a.readback)}</div>`).join('')}
@@ -158,6 +176,15 @@
   }
 
   $('bikebar').onclick = () => showTab(activeJobId ? 'job' : 'bikes');
+  $('brief').onclick = () => conn.send({ type: 'brief' });
+  $('finish').onclick = () => conn.send({ type: 'finish' });
+  $('notes').onclick = async (e) => {
+    const b = e.target.closest('button[data-ask]');
+    if (!b) return;
+    b.disabled = true;
+    const r = await api(`/api/jobs/${encodeURIComponent(activeJobId)}/notes/${encodeURIComponent(b.dataset.ask)}/ask`, { method: 'POST' });
+    toast(r.ok ? 'Sent to the customer for approval' : r.error, r.ok ? 'ok' : 'bad');
+  };
   $('bikeList').onclick = (e) => {
     const b = e.target.closest('button[data-job]');
     if (!b) return;

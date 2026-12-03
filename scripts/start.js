@@ -1,7 +1,7 @@
 // One-command launcher: checks the key, installs packages if missing, renews the phone certificate when the
 // laptop's Wi-Fi address changed (or it is about to expire), then runs the server and prints the links.
 //   npm start            (or double-click TorqueTalk.command on a Mac)
-import 'dotenv/config';
+import '../server/env.js'; // .env first: it wins over keys exported in the shell
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';

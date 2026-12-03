@@ -2,10 +2,12 @@
 
 A voice-first service management app for two-wheeler workshops, built on Gemini Live. Reception, mechanics, the manager and the customer use one mobile-friendly app. Most data entry is done by talking.
 
-- **Reception** speaks the bike number, customer details and complaints. The form fills itself, and they check it and tap Create.
-- **Mechanics** talk to an agent that keeps the job sheet up to date: "TN 45 AB 1234 paakaporen", "oil change mudinjiduchu", "450 rupees ku mirror vaanginen". Every update is read back and needs a "sari".
-- **Manager** reviews the finished job sheet (work, parts, outside purchases, expenses, photos, who did what), then approves it or returns it with a note.
-- **Customer** gets a link (QR at drop-off). It shows extra-work requests to approve. After the manager approves, it also shows the final bill, a UPI QR and a Confirm button.
+**The agent listens silently and speaks only when a person has to decide something.**
+
+- **Reception** talks with the customer as usual. The agent listens and fills the form on screen without replying. On "job sheet podu" it reads the form back once, and a "sari" creates the job sheet.
+- **Mechanics** press ▶ to hear the briefing (work, estimate told, parts to take, last visit), then just work and talk: "oil change mudinjiduchu", "450 rupees ku mirror vaanginen". Each item is noted on screen, nothing is saved yet, and the agent stays quiet. On "ellam mudinjiduchu" it checks the notes against the job sheet and the parts counter, asks only what is unclear, reads everything back once, and one "sari" saves it. With 2–3 mechanics on a bike, the job goes to the manager by itself when the last one finishes.
+- **Manager**, from anywhere, talks the job through: the agent opens with what looks wrong (counter parts not billed, a complaint closed without a reason, bill over the estimate, extra work without approval), answers questions only from the records, and approves, returns, sets a discount or the customer's offer limit after a spoken yes. Approving sends the bill to the customer.
+- **Customer** gets a link (QR at drop-off): extra-work approvals, then the final bill, UPI QR and Confirm. "Any offer?" gets up to the manager's limit at once; more goes to the manager.
 
 Built for Theme 2 (voice-driven agentic workflow automation) of Build with Google Gemini. The design and the decisions behind it are in [DESIGN.md](DESIGN.md).
 
@@ -36,6 +38,7 @@ One-tap login buttons for them appear on `/login` when `DEMO_LOGINS=1` (the `npm
 | `/mechanic` | Each mechanic | Agent chat (voice or typing), active bike card with the work checklist, "My bikes" to switch |
 | `/manager` | Owner / manager | Queue by stage, full review, approve / return, edit labour and discount, send to customer, payment |
 | `/c/<token>` | Customer (no login) | Status, extra-work approval, final bill + UPI QR, Confirm / Question |
+| `/activity` | Manager (and the demo screen) | Live feed of what each agent heard, the actions it took or the rules blocked, every human step, reply time per turn, AI cost so far and per finished job |
 
 ## How it works
 
@@ -47,6 +50,8 @@ Phones ─ mic 16 kHz / speaker 24 kHz ─▶ Node server ─▶ one Gemini Live
 ```
 
 - **Agent, not chatbot.** The model only changes data through tools, and the tools only ever act on the user's **active bike**, which is kept on the server. Switching bikes is a pointer change, so the previous bike's sheet is never touched.
+- **Silent by default.** Noting work (`note_work`) and filling the form are silent turns: the server does not play them. Only a question, a read-back, an answer or a system event is spoken. If the person says they finished and the model forgets the closing tool, the server prompts it.
+- **One yes per job, not per item.** `finish_work` / `review_form` / `decide` return one read-back; nothing is saved before the spoken yes.
 - **Every update needs a yes.** `propose_update` returns a read-back. `confirm_update` only saves if, **in code**, the mechanic answered after the read-back with a clear yes (sari, seri, ok, aama, haan, சரி…). "illa" or "venam" is refused. The Sari / Illa buttons do the same thing on screen.
 - **Look-alike plates.** If a plate is one character away from another registered plate (AB / AV), the agent asks "AB-aa AV-aa?". The answer is resolved in code.
 - **Several mechanics on one bike.** Every line records who added it. "Already done by Mani at 11:40" stops double entries, and a duplicate part has to be confirmed.
@@ -58,12 +63,18 @@ Phones ─ mic 16 kHz / speaker 24 kHz ─▶ Node server ─▶ one Gemini Live
 ## Tests
 
 ```bash
-npm test                                           # 18 unit tests: lifecycle, roles, gate, context switching, two mechanics, consent, review, customer
-npm run scenarios                                  # full job with the live model, typed (reception → 2 mechanics → return → approve → pay), 14 checks
+npm test                                           # 31 unit tests: lifecycle, roles, read-back gate, plates, hands-free notes, two mechanics, consent, review, offer
+node scenarios/handsfree.js                        # hands-free flow with the live model, typed: silent desk → 2 mechanics → manager by voice → offer (~₹10–15)
+npm run scenarios                                  # one-read-back-per-item flow (MECHANIC_MODE=readback), typed (reception → 2 mechanics → return → approve → pay), 14 checks
 npm run scenarios:voice                            # same job spoken (macOS `say`), streamed in real time
-node scenarios/run.js --voice --noise synth --snr 10   # spoken over synthetic engine noise
+node scenarios/run.js --voice --noise synth --snr 10   # spoken over synthetic engine noise (also passes at --snr 5)
+node scenarios/extras.js [--voice] [--noise synth --snr 10]  # correction mid-sentence, correcting a read-back,
+                                                   # barge-in (spoken only), Hindi/Hinglish mechanic: 11 checks
 node scenarios/run.js --files recordings/          # replay recorded mechanic takes to the mechanic agent
 ```
+
+Each scenario run prints the AI cost of the job and the reply-time median. See [ECONOMICS.md](ECONOMICS.md).
+Scenario runs use real Gemini Live sessions: running many at once can hit the account quota.
 
 ## Settings (`.env`)
 
@@ -80,6 +91,9 @@ node scenarios/run.js --files recordings/          # replay recorded mechanic ta
 | `DEMO_LOGINS` | `0` | `1` shows one-tap sample logins on `/login` |
 | `SESSION_SECRET` | generated | Signs login cookies; otherwise kept in `data/.session-secret` |
 | `STRICT_YES` | `1` | `0` accepts any reply after a read-back (not recommended) |
+| `MECHANIC_MODE` | `capture` | `capture` = hands-free notes, one read-back at the end; `readback` = read back every item |
+| `RECEPTION_MODE` | `quiet` | `quiet` = silent form filling, read-back on "job sheet podu"; `chat` = short reply after each detail |
+| `OFFER_LIMIT_PCT` | `5` | Most the agent gives a customer who asks for an offer; the manager can change it per job by voice |
 
 Shop data (models, parts with prices, stock and fit, the labour rate card with keywords, staff) is in `data/seed.json`. The **Reset demo data** button on `/manager` restores it.
 

@@ -6,6 +6,7 @@ import { esc } from './app.js';
 const TOOL_LABEL = {
   set_active_bike: '🏍', get_job_sheet: '📋', check_stock: '📦', propose_update: '❓', confirm_update: '✓ Saved',
   cancel_update: '✗ Cancelled', undo_last: '↩ Undone', lookup_vehicle: '🔎', fill_job_fields: '✎ Filled',
+  note_work: '✎ Noted', remove_note: '✗ Removed', finish_work: '🏁', review_form: '📋', open_job: '📂', audit_job: '🔍', decide: '❓',
 };
 const SETTINGS_KEY = 'tt-voice-settings';
 const loadSettings = () => { try { return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch { return {}; } };
@@ -79,7 +80,7 @@ export function createAgentPanel(root, conn, { placeholder = 'Type a message…'
   }
 
   function chip(t) {
-    if (t.name === 'get_job_sheet' || t.name === 'check_stock' || (t.name === 'propose_update' && t.ok)) return; // the read-back card shows proposals
+    if (['get_job_sheet', 'check_stock', 'audit_job'].includes(t.name) || (['propose_update', 'decide'].includes(t.name) && t.ok)) return; // the read-back card shows proposals
     clearHint();
     const c = document.createElement('div');
     c.className = `chip ${t.ok ? 'ok' : 'bad'}`;
@@ -173,7 +174,8 @@ export function createAgentPanel(root, conn, { placeholder = 'Type a message…'
         case 'interrupted': voice.onInterrupted(); break;
         case 'live': {
           const st = msg.status?.state;
-          if (st === 'error') setState('bad', `Agent error – tap 🎤 again`);
+          if (st === 'error' && /quota|billing|credits|prepay|429|RESOURCE_EXHAUSTED/i.test(msg.status?.error || '')) setState('bad', 'Gemini credits or quota used up – check AI Studio billing');
+          else if (st === 'error') setState('bad', `Agent error – tap 🎤 again`);
           else if (st === 'reconnecting') setState('warn', 'Reconnecting…');
           else if (msg.open) setState('ok', voice.on ? (settings.ptt ? 'Hold 🎤 to talk' : 'Listening') : 'Ready');
           else if (!voice.on) setState('', 'Tap 🎤 to talk');

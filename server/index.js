@@ -1,6 +1,6 @@
 // HTTP + WebSocket server for TorqueTalk v2.
 // Pages: /login, /reception, /mechanic, /manager (employees, by role) and /c/<token> (customer link, no login).
-import 'dotenv/config';
+import './env.js'; // .env first: it wins over keys exported in the shell
 import http from 'node:http';
 import https from 'node:https';
 import os from 'node:os';
@@ -13,6 +13,7 @@ import { Shop } from './shop.js';
 import { Agent } from './agent.js';
 import { LiveSession } from './live.js';
 import { makeAuth, loadSecret, loginLimiter } from './auth.js';
+import { Activity } from './activity.js';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PORT = Number(process.env.PORT || 8080);
@@ -29,6 +30,7 @@ const shop = new Shop({
   photoDir: path.join(dataDir, 'photos'),
   shopName: process.env.SHOP_NAME,
 });
+const activity = new Activity(shop);
 const auth = makeAuth(loadSecret(path.join(dataDir, '.session-secret')));
 const limiter = loginLimiter();
 const recordingsDir = path.join(root, 'recordings');
@@ -62,10 +64,17 @@ for (const [role, route] of Object.entries(HOME)) {
     res.sendFile(path.join(root, 'public', `${role}.html`));
   });
 }
+app.get('/activity', (req, res) => {
+  const user = me(req);
+  if (!user) return res.redirect('/login');
+  if (user.role !== 'manager') return res.redirect(HOME[user.role]);
+  res.sendFile(path.join(root, 'public', 'activity.html'));
+});
 app.get('/', (req, res) => { const u = me(req); res.redirect(u ? HOME[u.role] : '/login'); });
 app.get('/c/:token', (_req, res) => res.sendFile(path.join(root, 'public', 'customer.html')));
 app.use(express.static(path.join(root, 'public'), { extensions: ['html'], index: false }));
 
+app.get('/api/activity', need('manager'), (_req, res) => res.json({ ok: true, ...activity.snapshot() }));
 app.get('/healthz', (_req, res) => res.json({ ok: true, model: MODEL }));
 // Quick-login buttons with sample PINs, for demos only (DEMO_LOGINS=1).
 app.get('/api/demo-logins', (_req, res) => res.json({ ok: true, staff: process.env.DEMO_LOGINS === '1'
@@ -105,6 +114,7 @@ app.post('/api/jobs/:id/edit', need('manager'), (req, res) => send(res, shop.edi
 app.post('/api/jobs/:id/notify', need('manager'), (req, res) => send(res, shop.notifyCustomer(req.params.id, req.user)));
 app.post('/api/jobs/:id/payment', need('manager', 'reception'), (req, res) => send(res, shop.recordPayment(req.params.id, String(req.body?.mode || '').toLowerCase(), req.body?.ref, req.user)));
 app.post('/api/jobs/:id/counter-issue', need('manager'), (req, res) => send(res, shop.counterIssue(req.params.id, req.body?.sku, req.user)));
+app.post('/api/jobs/:id/notes/:nid/ask', need('mechanic', 'manager'), (req, res) => send(res, shop.askNow(req.params.id, req.params.nid, req.user)));
 app.post('/api/consents/:id', need('manager'), (req, res) => send(res, shop.decideConsent(req.params.id, !!req.body?.approved, req.user)));
 app.get('/api/notifications', need(), (req, res) => res.json({ ok: true, items: shop.notificationsFor(req.user) }));
 app.post('/api/notifications/read', need(), (req, res) => { shop.markRead(req.user, req.body?.ids === 'all' ? 'all' : [].concat(req.body?.ids || [])); res.json({ ok: true }); });
@@ -170,7 +180,11 @@ function chatPush(u, msg) {
 }
 
 const agentFor = (u) => {
-  u.agent ??= new Agent(shop, u.user, { onForm: (fields) => sendTo(u, { type: 'form', fields }) });
+  u.agent ??= new Agent(shop, u.user, {
+    onForm: (fields) => sendTo(u, { type: 'form', fields }),
+    // Front desk said yes to the read-back: the screen submits its form (photos and hand edits included).
+    onSubmit: () => sendTo(u, { type: 'submit' }),
+  });
   return u.agent;
 };
 
@@ -181,6 +195,11 @@ function toolSummary(name, r = {}) {
   if (r.active_bike) return `${r.active_bike} ${r.model || ''}`.trim();
   if (r.status === 'ambiguous') return `Which one? ${(r.candidates || []).map((c) => c.number).join(' / ')}`;
   if (name === 'fill_job_fields') return (r.filled || []).join(', ');
+  if (name === 'note_work') return r.noted ? r.noted.join(' · ') : null;
+  if (name === 'remove_note') return r.removed ? `Removed: ${r.removed}` : null;
+  if (name === 'finish_work') return r.ok ? 'Checked: read-back' : r.questions ? `To ask: ${r.questions.length}` : null;
+  if (name === 'review_form') return r.ok ? 'Form read back' : r.missing ? `Missing: ${r.missing.join(', ')}` : null;
+  if (name === 'open_job' || name === 'audit_job') return r.ok ? `${r.vehicle} · ${r.flags.length} flag${r.flags.length === 1 ? '' : 's'}` : null;
   if (name === 'lookup_vehicle') return r.status === 'match' ? `${r.number} · ${r.owner}` : r.status === 'new_vehicle' ? `New vehicle ${r.number}` : r.status;
   if (r.undone) return r.undone;
   if (r.status === 'waiting_customer') return 'Asked the customer';
@@ -194,7 +213,7 @@ function liveStatus(u, extra = {}) {
 
 async function startLive(u, ws) {
   if (ws) u.audioOwner = ws;
-  if (u.connecting) { await u.connecting; liveStatus(u); return; }
+  if (u.connecting) { await u.connecting.catch(() => {}); liveStatus(u); return; } // the first caller reports the error
   clearTimeout(u.idleTimer);
   if (u.live?.open) { liveStatus(u); return; }
   u.live?.close();
@@ -204,7 +223,8 @@ async function startLive(u, ws) {
   live.on('audio', (buf) => { if (u.audioOwner?.readyState === 1) u.audioOwner.send(buf); });
   live.on('interrupted', () => sendTo(u, { type: 'interrupted' }));
   live.on('transcript', (t) => chatPush(u, { type: 'transcript', ...t }));
-  live.on('tool', (t) => chatPush(u, { type: 'tool', name: t.name, args: t.args, ok: t.result?.ok !== false, code: t.result?.code, summary: toolSummary(t.name, t.result), ms: t.ms }));
+  live.on('tool', (t) => { t.summary = toolSummary(t.name, t.result); chatPush(u, { type: 'tool', name: t.name, args: t.args, ok: t.result?.ok !== false, code: t.result?.code, summary: t.summary, ms: t.ms }); });
+  activity.track(u.user, live, agentFor(u));
   live.on('turn', (t) => {
     const last = u.chat.at(-1);
     if (last?.type === 'transcript') last.final = true;
@@ -229,6 +249,12 @@ function stopLive(u) {
   u.audioOwner = null;
   liveStatus(u);
 }
+
+// Agent activity feed → managers' screens (throttled stats ride along).
+activity.on('item', (item) => {
+  const d = JSON.stringify({ type: 'activity', item, stats: activity.stats() });
+  for (const u of users.values()) if (u.user.role === 'manager') for (const ws of u.sockets) if (ws.readyState === 1) ws.send(d);
+});
 
 // Store events → screens and agents.
 let boardTimer = null;
@@ -291,7 +317,31 @@ wss.on('connection', (ws, _req, user) => {
         if (u.live?.open) u.live.sendEvent(`The mechanic tapped ${r.active_bike} on screen; it is now the active bike. Pending work: ${r.activities.filter((a) => a.includes('PENDING')).join('; ') || 'none'}. Say it in one short sentence.`);
         break;
       }
-      case 'latency': sendTo(u, { type: 'latency', ms: Math.round(msg.ms) }); break;
+      // ▶ on the mechanic's bike: the agent speaks the briefing. On the manager's job: the review summary.
+      case 'brief': {
+        const ag = agentFor(u);
+        const job = msg.jobId ? shop.jobById(String(msg.jobId)) : shop.activeJob(ag.ctx);
+        if (!job) { sendTo(u, { type: 'toast', kind: 'bad', text: 'Pick a bike first.' }); break; }
+        if (!u.live?.open) await startLive(u, ws);
+        if (!u.audioOwner || u.audioOwner.readyState !== 1) u.audioOwner = ws;
+        if (user.role === 'manager') {
+          ag.ctx.activeJobId = job.id;
+          u.live?.sendEvent(`The manager opened ${shop.vehicleById(job.vehicleId).number} (${job.id}) for review. Tell them this in 2-4 short sentences, then wait for questions: ${shop.managerBrief(job)}`);
+        } else u.live?.sendEvent(`The mechanic pressed Play. Speak this briefing naturally in their language, 3-5 short sentences, then listen silently: ${shop.briefing(job, user.id)}`);
+        chatPush(u, { type: 'event', text: user.role === 'manager' ? '▶ Review summary' : '▶ Briefing' });
+        break;
+      }
+      // "I'm finished" button: same as saying it.
+      case 'finish':
+        if (!u.live?.open) await startLive(u, ws);
+        if (!u.audioOwner || u.audioOwner.readyState !== 1) u.audioOwner = ws;
+        u.live?.sendEvent('The mechanic tapped "I\'m finished" on this bike. Call finish_work now.');
+        break;
+      case 'form_state': agentFor(u).setForm(msg.fields || {}); break;
+      case 'desk_result':
+        if (!msg.ok && u.live?.open) u.live.sendEvent(`The job sheet was NOT created: ${String(msg.error || '').slice(0, 200)}. Tell the employee in one short sentence.`);
+        break;
+      case 'latency': sendTo(u, { type: 'latency', ms: Math.round(msg.ms) }); activity.perceived(u.user, Math.round(msg.ms)); break;
       case 'record': {
         if (msg.on && !u.recorder) {
           fs.mkdirSync(recordingsDir, { recursive: true });
@@ -314,6 +364,9 @@ wss.on('connection', (ws, _req, user) => {
     if (!u.sockets.size) u.idleTimer = setTimeout(() => stopLive(u), 120_000);
   });
 });
+
+// A failed Gemini connection (quota, billing, network) must show as an error on screen, never stop the server.
+process.on('unhandledRejection', (e) => console.error('unhandled:', e?.message || e));
 
 server.listen(PORT, () => {
   console.log(`TorqueTalk v2 on http://localhost:${PORT}  (model ${MODEL})`);

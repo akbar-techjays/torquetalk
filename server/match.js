@@ -39,6 +39,7 @@ export function findVehicle(vehicles, query) {
   const scored = vehicles.map((v) => {
     let score = 0;
     let byPlate = true;
+    let fuzzy = false;
     if (q && v.number === q) score = 1;
     else if (q && /^\d{4}$/.test(q) && v.number.endsWith(q)) score = 0.9;
     // Partial plate without state/district ("AB 1234").
@@ -46,10 +47,11 @@ export function findVehicle(vehicles, query) {
     else if (q.length >= 6) {
       const d = levenshtein(q, v.number);
       score = Math.max(0, 1 - d / Math.max(q.length, v.number.length)) * 0.95;
+      fuzzy = score > 0;
     }
     const owner = v.owner.toLowerCase();
-    if (qName.length >= 3 && (owner === qName || owner.split(' ').includes(qName)) && score < 0.85) { score = 0.85; byPlate = false; }
-    return { vehicle: v, score: Number(score.toFixed(3)), byPlate };
+    if (qName.length >= 3 && (owner === qName || owner.split(' ').includes(qName)) && score < 0.85) { score = 0.85; byPlate = false; fuzzy = false; }
+    return { vehicle: v, score: Number(score.toFixed(3)), byPlate, fuzzy };
   }).filter((s) => s.score >= 0.6).sort((a, b) => b.score - a.score);
 
   if (!scored.length) return { status: 'none', candidates: [] };
@@ -62,11 +64,12 @@ export function findVehicle(vehicles, query) {
     const twin = vehicles.find((v) => v !== top.vehicle && levenshtein(v.number, top.vehicle.number) === 1);
     if (twin) return { status: 'ambiguous', reason: 'similar_plate', candidates: [{ ...top.vehicle, score: 1 }, { ...twin, score: 0.9 }] };
   }
-  if (top.score >= 0.85) return { status: 'match', vehicle: top.vehicle, candidates };
+  if (top.score >= 0.85) return { status: 'match', vehicle: top.vehicle, candidates, fuzzy: top.fuzzy };
   return { status: 'ambiguous', candidates };
 }
 
 /** Find a part by SKU, name or spoken alias. Returns best match or null. */
+const TYPE_WORDS = /\b(cable|belt|shoe|pad|plate|kit|filter|plug|bulb|mirror|tyre|tire|tube|battery|horn|lever|rotor|fluid|chain|seat|grip|light|indicator|bearing|rubber|switch|lock|mudguard|visor)s?\b/g;
 export function findPart(parts, query) {
   const q = String(query || '').toLowerCase().trim();
   if (!q) return null;
@@ -74,10 +77,13 @@ export function findPart(parts, query) {
   if (exact) return exact;
   let best = null;
   let bestScore = 0;
+  // "Clutch cable" is not the clutch plate set: a part-type word in the request that the part doesn't have rules it out.
+  const types = (q.match(TYPE_WORDS) || []).map((w) => w.replace(/s$/, ''));
   // Grades and sizes ("10w30", "100 ml") must decide between parts that share a name like "engine oil".
   const specs = q.match(/[a-z]*\d+[a-z0-9]*/g) || [];
   for (const p of parts) {
     const all = [p.name, ...(p.aliases || [])].join(' ').toLowerCase();
+    if (types.some((w) => !all.includes(w))) continue;
     const specHit = specs.length && specs.some((t) => all.includes(t)) ? 0.2 : 0;
     for (const name of [p.name, ...(p.aliases || [])]) {
       const n = name.toLowerCase();

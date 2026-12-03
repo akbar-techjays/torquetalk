@@ -120,6 +120,7 @@
     onmessage: (msg) => {
       panel.handle(msg);
       if (msg.type === 'form') { usedVoice = true; fill(msg.fields); }
+      else if (msg.type === 'submit') { usedVoice = true; if (!$('formCard').hidden) form.requestSubmit(); }
       else if (msg.type === 'board') { board = msg.board; renderToday(); if (!$('models').childElementCount) $('models').innerHTML = board.models.map((m) => `<option value="${esc(m)}">`).join(''); }
       else if (msg.type === 'notify') tb.notify(msg.item);
     },
@@ -128,7 +129,7 @@
   const panel = createAgentPanel($('panel'), conn, {
     placeholder: 'Or type what the customer said…',
     readbackButtons: false,
-    hint: 'Tap <b>🎤</b> and say the bike number, customer name, phone and complaints. The form below fills itself.',
+    hint: 'Tap <b>🎤</b> and talk with the customer as usual. TorqueTalk listens quietly and fills the form below – no replies while you talk.<br><br>When you are done, say <b>"job sheet podu"</b>: it reads the form back once, and your <b>"sari"</b> creates the job sheet.',
   });
 
   // ---------- form ----------
@@ -138,16 +139,28 @@
     f.classList.add('filled');
     setTimeout(() => f.classList.remove('filled'), 2000);
   };
+  // A field the employee typed or corrected by hand wins over what the voice agent heard; clearing it hands it back.
+  const handEdited = new Set();
+  form.addEventListener('input', (e) => { const n = e.target.name; if (!n) return; if (e.target.value.trim()) handEdited.add(n); else handEdited.delete(n); });
   function fill(fields) {
     for (const [k, v] of Object.entries(fields)) {
+      if (handEdited.has(k)) continue;
       if (k === 'complaints') { complaints = [...new Set(v.map((c) => String(c).trim()).filter(Boolean))]; renderComplaints(); }
       else if (form.elements[k]) form.elements[k].value = v;
       if (['odometer', 'fuel', 'promisedAt', 'estimate'].includes(k)) $('more').open = true;
       flash(k);
     }
     if (fields.number) lookup();
+    syncForm();
   }
+  let syncTimer = 0;
+  function syncForm() {
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => conn.send({ type: 'form_state', fields: { ...Object.fromEntries(new FormData(form)), complaints } }), 150);
+  }
+  form.addEventListener('input', syncForm);
   function renderComplaints() {
+    syncForm();
     $('complaints').innerHTML = complaints.map((c, i) => `<li><span>${esc(c)}</span><button type="button" data-i="${i}" aria-label="Remove">✕</button></li>`).join('');
   }
   $('complaints').onclick = (e) => { const b = e.target.closest('button[data-i]'); if (b) { complaints.splice(Number(b.dataset.i), 1); renderComplaints(); } };
@@ -163,19 +176,23 @@
     const r = await api(`/api/vehicles/lookup?number=${encodeURIComponent(number)}`);
     box.hidden = false;
     if (r.status === 'match') {
-      for (const k of ['model', 'owner', 'phone', 'lang']) if (!form.elements[k].value || k === 'lang') { form.elements[k].value = r[k] || form.elements[k].value; }
-      form.elements.number.value = r.number;
+      for (const k of ['model', 'owner', 'phone', 'lang']) if (!handEdited.has(k) && (!form.elements[k].value || k === 'lang')) { form.elements[k].value = r[k] || form.elements[k].value; }
+      form.elements.number.value = r.number; syncForm();
       box.innerHTML = r.open_job
         ? `<div class="info warn">${esc(r.number)} already has an open job sheet (${esc(r.open_job)}).</div>`
         : `<div class="info ok">Returning customer: ${esc(r.owner)} · ${esc(r.model)}</div>`;
     } else if (r.status === 'ambiguous') {
       box.innerHTML = `<div class="info warn">Which bike? ${r.candidates.map((c) => `<button type="button" data-num="${esc(c.number)}">${esc(c.number)} · ${esc(c.model)} · ${esc(c.owner)}</button>`).join('')}</div>`;
+    } else if (r.similar) {
+      // Close to a bike on record but not the same number: keep what was typed, offer the near one.
+      const c = r.similar;
+      box.innerHTML = `<div class="info">${esc(r.number)} is a new number. Did you mean <button type="button" data-num="${esc(c.number)}">${esc(c.number)} · ${esc(c.model)} · ${esc(c.owner)}</button>?</div>`;
     } else {
       box.innerHTML = '<div class="info">New vehicle – fill model, customer name and phone.</div>';
     }
   }
   form.elements.number.addEventListener('blur', lookup);
-  $('lookup').onclick = (e) => { const b = e.target.closest('button[data-num]'); if (b) { form.elements.number.value = b.dataset.num; lookup(); } };
+  $('lookup').onclick = (e) => { const b = e.target.closest('button[data-num]'); if (b) { form.elements.number.value = b.dataset.num; handEdited.add('number'); lookup(); } };
 
   // ---------- photos (compressed before upload) ----------
   async function compress(file) {
@@ -213,6 +230,7 @@
     body.via = usedVoice ? 'voice' : 'form';
     $('submit').disabled = true;
     const r = await api('/api/jobs', { method: 'POST', body });
+    conn.send({ type: 'desk_result', ok: r.ok, error: r.error });
     if (!r.ok) {
       $('submit').disabled = false;
       $('err').textContent = r.error;
@@ -245,7 +263,7 @@
     toast(`${job.vehicle.number} sent to the mechanics`, 'ok');
   };
   function reset() {
-    form.reset();
+    form.reset(); handEdited.clear();
     complaints = [];
     photos.forEach((p) => URL.revokeObjectURL(p.url));
     photos = [];

@@ -1,5 +1,6 @@
 // Manager screen: queue of jobs by stage, and the review of one job sheet (approve, return, send to customer, payment).
 import { topbar, api, connect, $, esc, rupees, toast, statusPill, ago, time, drawQr as qrInto } from '/js/app.js';
+import { createAgentPanel } from '/js/agent-ui.js';
 
 let board = null;
 let openId = new URLSearchParams(location.search).get('job');
@@ -171,7 +172,7 @@ function renderReview() {
       </div>
     </div>
 
-    <div class="card" id="actions">${actionsHtml(j)}</div>
+    <div class="card" id="actions">${actionsHtml(j)}<div class="actions" style="margin-top:8px"><button id="voiceBrief" type="button">▶ Talk it through with TorqueTalk</button></div></div>
 
     <details class="card hist"><summary>History (${hist.length})</summary>
       <ol>${hist.slice().reverse().map((h) => `<li><span class="t">${time(h.t)}</span><span><b>${esc(h.byName)}</b> ${esc(h.text)}</span></li>`).join('')}</ol>
@@ -279,8 +280,25 @@ $('reset').onclick = async () => {
   if (r.ok) location.href = '/manager'; else toast(r.error || 'Reset failed', 'bad');
 };
 
-connect('manager', {
+// Voice review: opened on demand (no Gemini session until the manager asks for it).
+let panel = null;
+function openDock() {
+  $('mgrDock').hidden = false;
+  if (!panel) panel = createAgentPanel($('mgrPanel'), conn, {
+    placeholder: 'Ask about this job…',
+    hint: 'Ask anything about the job: <b>"chain kit yaar pottaa?"</b> · <b>"estimate-ai vida evvalavu adhigam?"</b> · <b>"counter-la edutha parts ellam bill-la irukka?"</b><br>Then <b>"approve pannu"</b>, <b>"Mani-kku thirumba anuppu: rear brake check"</b> or <b>"customer offer kettaa 5% varaikkum kudu"</b>.',
+  });
+}
+document.addEventListener('click', (e) => {
+  if (e.target.id === 'mgrTalk') { if ($('mgrDock').hidden) openDock(); else $('mgrDock').hidden = true; }
+  if (e.target.id === 'voiceBrief' && openId) { openDock(); conn.send({ type: 'brief', jobId: openId }); }
+});
+
+const conn = connect('manager', {
+  onaudio: (b) => panel?.onAudio(b),
   onmessage(msg) {
+    panel?.handle(msg);
+    if (msg.type === 'context' && msg.jobId && msg.jobId !== openId) openJob(msg.jobId, { quiet: true });
     if (msg.type === 'board') {
       board = msg.board;
       renderQueue();

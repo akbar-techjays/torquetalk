@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#e8730a">
+<title>TorqueTalk · Agent activity</title>
+<link rel="stylesheet" href="/css/app.css">
+<style>
+  main.page { max-width: 1100px; display: grid; gap: 14px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; box-shadow: var(--shadow); }
+  .tile .v { font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .tile .v small { font-size: 15px; font-weight: 600; color: var(--muted); }
+  .tile .l { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .tile.good .v { color: var(--ok); } .tile.warn .v { color: var(--warn); } .tile.human .v { color: var(--info); }
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .filters button { border-radius: 999px; padding: 8px 14px; min-height: 40px; }
+  .filters button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .filters .sp { flex: 1; }
+  .feed { display: grid; gap: 10px; }
+  .item { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; display: grid; gap: 8px; box-shadow: var(--shadow); }
+  .item.new { animation: flash 1.2s ease-out; }
+  @keyframes flash { from { box-shadow: 0 0 0 3px var(--accent); } }
+  .item.human { border-left: 5px solid var(--info); background: color-mix(in srgb, var(--info-soft) 60%, var(--panel)); }
+  .item.hasblock { border-left: 5px solid var(--warn); }
+  .head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; }
+  .head .who { font-weight: 700; }
+  .head .meta { color: var(--muted); font-variant-numeric: tabular-nums; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .lat { font-weight: 700; border-radius: 999px; padding: 2px 9px; font-size: 13px; background: var(--ok-soft); color: var(--ok); }
+  .lat.slow { background: var(--warn-soft); color: var(--warn); }
+  .plate { font-weight: 800; letter-spacing: .03em; white-space: nowrap; }
+  .said, .reply { font-size: 15px; line-height: 1.45; }
+  .said::before { content: '🗣 '; } .reply::before { content: '🤖 '; }
+  .reply { color: var(--muted); }
+  .acts { display: flex; flex-wrap: wrap; gap: 6px; }
+  .act { font-size: 13px; border-radius: 8px; padding: 4px 9px; background: var(--ok-soft); color: var(--ok); border: 1px solid color-mix(in srgb, var(--ok) 30%, transparent); }
+  .act.blocked { background: var(--warn-soft); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 35%, transparent); }
+  .act b { font-weight: 800; margin-right: 4px; }
+  .act .ms { opacity: .7; margin-left: 4px; }
+  .empty { text-align: center; color: var(--muted); padding: 40px 10px; line-height: 1.6; }
+  .legend { font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+<header id="topbar"></header>
+<main class="page">
+  <div class="tiles" id="tiles"></div>
+  <div class="filters" id="filters">
+    <button data-f="all" class="on">All</button>
+    <button data-f="agent">🤖 Agent actions</button>
+    <button data-f="blocked">⚠ Blocked by rules</button>
+    <button data-f="human">👤 Human steps</button>
+    <span class="sp"></span>
+    <span class="legend">Newest first · updates live</span>
+  </div>
+  <div class="feed" id="feed"></div>
+</main>
+<script type="module">
+  import { topbar, connect, api, $, esc, time } from '/js/app.js';
+
+  const TOOL = {
+    set_active_bike: 'Bike', get_job_sheet: 'Read job sheet', check_stock: 'Stock', propose_update: 'Read-back',
+    confirm_update: 'Saved', cancel_update: 'Cancelled', undo_last: 'Undone', lookup_vehicle: 'Lookup', fill_job_fields: 'Filled form',
+  };
+  const ROLE = { reception: 'Reception', mechanic: 'Mechanic', manager: 'Manager', customer: 'Customer', system: 'System' };
+  let feed = [];
+  let stats = {};
+  let filter = 'all';
+  const fresh = new Set();
+
+  await topbar({ title: 'Agent activity' });
+  const snap = await api('/api/activity');
+  feed = snap.feed || [];
+  stats = snap.stats || {};
+  render();
+
+  connect('manager', {
+    onmessage: (m) => {
+      if (m.type !== 'activity') return;
+      const i = feed.findIndex((x) => x.id === m.item.id);
+      if (i >= 0) feed[i] = m.item; else { feed.push(m.item); fresh.add(m.item.id); }
+      if (feed.length > 400) feed.shift();
+      stats = m.stats;
+      render();
+    },
+  });
+
+  $('filters').onclick = (e) => {
+    const b = e.target.closest('button[data-f]');
+    if (!b) return;
+    filter = b.dataset.f;
+    for (const x of $('filters').querySelectorAll('button')) x.classList.toggle('on', x === b);
+    render();
+  };
+
+  function sec(ms) { return ms == null ? '–' : `${(ms / 1000).toFixed(1)}<small> s</small>`; }
+  function inr(n) { return n == null ? '–' : `₹${n < 10 ? n.toFixed(2) : Math.round(n)}`; }
+
+  function render() {
+    $('tiles').innerHTML = `
+      <div class="tile good"><div class="v">${sec(stats.perceivedMs ?? stats.serverMs)}</div><div class="l">Reply time (median${stats.perceivedMs == null ? ', server' : ', as heard'})</div></div>
+      <div class="tile"><div class="v">${stats.actions ?? 0}</div><div class="l">Agent actions done</div></div>
+      <div class="tile warn"><div class="v">${stats.blocked ?? 0}</div><div class="l">Stopped by business rules</div></div>
+      <div class="tile human"><div class="v">${stats.human ?? 0}</div><div class="l">Human steps (customer, manager)</div></div>
+      <div class="tile"><div class="v">${inr(stats.costInr)}</div><div class="l">AI voice cost so far</div></div>
+      <div class="tile"><div class="v">${inr(stats.costPerJobInr)}</div><div class="l">AI cost per finished job${stats.jobsCosted ? ` (${stats.jobsCosted})` : ''}</div></div>`;
+
+    const items = [...feed].reverse().filter((x) =>
+      filter === 'all' || (filter === 'human' ? x.kind === 'human'
+        : filter === 'blocked' ? x.kind === 'turn' && x.tools.some((t) => !t.ok)
+          : x.kind === 'turn'));
+    $('feed').innerHTML = items.length ? items.map(card).join('') : '<div class="empty">Nothing yet.<br>Talk to the agent on the reception or mechanic screen and every step shows up here.</div>';
+    setTimeout(() => fresh.clear(), 50);
+  }
+
+  function card(x) {
+    const plate = x.plate ? `<span class="plate">${esc(x.plate)}</span>` : '';
+    if (x.kind === 'human') {
+      return `<div class="item human ${fresh.has(x.id) ? 'new' : ''}">
+        <div class="head"><span class="who">${x.icon} ${esc(x.label)}</span><span class="meta">${plate}<span>${time(x.t)}</span></span></div>
+        <div style="font-size:15px">${esc(x.text)}</div>
+        <div class="legend">👤 ${esc(x.who.name)} · ${esc(ROLE[x.who.role] || x.who.role)}</div>
+      </div>`;
+    }
+    const blocked = x.tools.some((t) => !t.ok);
+    const lat = x.perceivedMs ?? x.serverMs;
+    return `<div class="item ${blocked ? 'hasblock' : ''} ${fresh.has(x.id) ? 'new' : ''}">
+      <div class="head">
+        <span class="who">${esc(x.who.name)} <span class="legend">· ${esc(ROLE[x.who.role] || x.who.role)}</span></span>
+        <span class="meta">${plate}${lat != null ? `<span class="lat ${lat > 1500 ? 'slow' : ''}" title="${x.perceivedMs != null ? 'as heard on the phone' : 'server side'}">⚡ ${(lat / 1000).toFixed(1)} s</span>` : ''}<span>${time(x.t)}</span></span>
+      </div>
+      ${x.said ? `<div class="said">${esc(x.said)}</div>` : ''}
+      ${x.tools.length ? `<div class="acts">${x.tools.map((t) => `<span class="act ${t.ok ? '' : 'blocked'}"><b>${t.ok ? '✓' : '⚠'} ${esc(TOOL[t.name] || t.name)}</b>${esc(t.summary || t.code || '')}${t.ok ? '' : t.code ? ` <i>(${esc(t.code.replace(/_/g, ' ').toLowerCase())})</i>` : ''}</span>`).join('')}</div>` : ''}
+      ${x.reply ? `<div class="reply">${esc(x.reply)}</div>` : ''}
+    </div>`;
+  }
+</script>
+</body>
+</html>

@@ -105,8 +105,9 @@ function finalHtml(f, t, lc) {
 
     ${f.paid ? `<div class="card done-box"><h2>Paid ${rupees(f.paid.amount)} by ${esc(String(f.paid.mode).toUpperCase())}</h2>${f.thanks ? `<p class="${lc}" style="font-size:16px;line-height:1.5">${esc(f.thanks)}</p>` : ''}</div>` : `
       ${f.upi ? `<div class="card pay"><div class="qrbox" id="upiQr"></div><span class="muted small ${lc}">${esc(t.scan)}</span><a class="paylink ${lc}" href="${esc(f.upi)}">${esc(t.pay)} · ${rupees(b.total)}</a></div>` : ''}
+      ${f.offer ? `<div class="card done-box"><b>🎁 ${f.offer.pct}% offer applied – you save ${rupees(f.offer.saved)}</b></div>` : ''}
       <div class="card">
-        ${responded || `<div class="btns ${lc}"><button class="ok" id="cConfirm">${esc(t.confirm)}</button><button id="cAsk">${esc(t.ask)}</button></div>`}
+        ${responded || `<div class="btns ${lc}"><button class="ok" id="cConfirm">${esc(t.confirm)}</button><button id="cAsk">${esc(t.ask)}</button>${f.offer ? '' : '<button id="cOffer">🎁 Any offer?</button>'}</div>`}
         <div id="askBox" ${asking && !f.response ? '' : 'hidden'} style="margin-top:10px;display:grid;gap:8px">
           <textarea id="qNote" rows="3" class="${lc}" placeholder="${esc(t.qph)}"></textarea>
           <button class="primary ${lc}" id="cSend">${esc(t.send)}</button>
@@ -131,6 +132,7 @@ app.addEventListener('click', (e) => {
   if (!b) return;
   if (b.dataset.consent) { b.disabled = true; post(`/api/c/${encodeURIComponent(token)}/consent`, { id: b.dataset.consent, approved: b.dataset.yes === '1' }); }
   else if (b.id === 'cConfirm') { b.disabled = true; post(`/api/c/${encodeURIComponent(token)}/respond`, { response: 'confirmed' }); }
+  else if (b.id === 'cOffer') { b.disabled = true; post(`/api/c/${encodeURIComponent(token)}/respond`, { response: 'query', note: 'Any offer on this bill?' }); }
   else if (b.id === 'cAsk') { asking = true; document.getElementById('askBox').hidden = false; document.getElementById('qNote').focus(); }
   else if (b.id === 'cSend') {
     const note = document.getElementById('qNote').value.trim();

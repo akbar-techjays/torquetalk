@@ -4,9 +4,10 @@ import { EventEmitter } from 'node:events';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { findVehicle, findPart, normalizePlate } from './match.js';
+import { findVehicle, findPart, normalizePlate, levenshtein } from './match.js';
 import { LIMITS, PAYMENT_MODES, STATUS_LABEL, WORKABLE, PLATE_RE, fits, billTotals, leakage } from './rules.js';
 import { customerMessage, rupees } from './messages.js';
+import { installCapture, OFFER_RE } from './capture.js';
 
 const clone = (o) => structuredClone(o);
 const clean = (s, max = 200) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -41,6 +42,13 @@ export function noteUserInput(ctx, text) {
 }
 // Tamil/Hindi/English "needs to be done" markers: maathanum, pannanum, venum, chahiye, need, should.
 const NEEDS_RE = /(\w(anum|anam)\b|\bvenum\b|\bvendum\b|chahiye|badalna|\bneeds?\b|\bshould\b|\bhas to\b)/i;
+// Letters as the speech recogniser may write them: "A B", "A.B.", "ay bee", "ஏ பி", "ए बी" → "AB".
+const LETTER_NAMES = { ay: 'A', ae: 'A', ey: 'A', eh: 'A', bee: 'B', be: 'B', bi: 'B', vee: 'V', vi: 'V', we: 'V', ve: 'V', see: 'C', cee: 'C', si: 'C', dee: 'D', di: 'D', ef: 'F', eff: 'F', jee: 'G', gee: 'G', ji: 'G', ech: 'H', aitch: 'H', em: 'M', en: 'N', 'ஏ': 'A', 'பி': 'B', 'வி': 'V', 'சி': 'C', 'டி': 'D', 'எஃப்': 'F', 'ஜி': 'G', 'ए': 'A', 'बी': 'B', 'वी': 'V', 'सी': 'C', 'डी': 'D', 'एफ': 'F', 'जी': 'G' };
+export function spokenLetters(text = '') {
+  const toks = String(text).split(/[\s,.!?-]+/).filter(Boolean).map((w) => LETTER_NAMES[w.toLowerCase()] || (/^[a-z]$/i.test(w) ? w.toUpperCase() : w));
+  // Join runs of single letters: "A B" -> "AB".
+  return toks.reduce((out, w) => (/^[A-Z]$/.test(w) && /(^|\s)[A-Z]+$/.test(out) && /[A-Z]$/.test(out) && out.split(' ').at(-1).length < 3 ? out + w : `${out} ${w}`), '').trim();
+}
 export const saidSince = (ctx, t) => ctx.utterances.filter((u) => u.t > t).map((u) => u.text).join(' ').trim();
 
 export class Shop extends EventEmitter {
@@ -210,6 +218,13 @@ export class Shop extends EventEmitter {
   lookupVehicle(plate) {
     const r = findVehicle(this.state.vehicles, plate);
     const brief = (v) => ({ vehicle_id: v.id, number: v.number, model: v.model, owner: v.owner, phone: v.phone, lang: v.lang, open_job: this.openJobFor(v.id)?.id || null });
+    // Front desk: a plate that is only CLOSE to one on record is a different number (TN07CD1595 is not TN07CD1591).
+    // Keep what was said and only suggest the near one; never swap it in.
+    const typed = normalizePlate(plate);
+    const near = r.status === 'match' ? (r.fuzzy ? r.vehicle : null) : r.status === 'ambiguous' && r.candidates.every((c) => c.score < 0.9) ? r.candidates[0] : null;
+    if (near && PLATE_RE.test(typed)) {
+      return { status: 'new_vehicle', number: typed, similar: brief(near), say: `Not on record. Keep ${typed} as said. A similar plate ${near.number} (${near.model}, ${near.owner}) exists: the screen shows it; do not mention it unless the employee asks.` };
+    }
     if (r.status === 'match') return { status: 'match', ...brief(r.vehicle) };
     if (r.status === 'ambiguous') return { status: 'ambiguous', candidates: r.candidates.map(brief), say: `Ask: "${r.candidates.map((c) => c.number).join(' or ')}?"` };
     return { status: 'new_vehicle', number: normalizePlate(plate), say: 'New vehicle. Collect model, owner name, phone and language.' };
@@ -227,6 +242,12 @@ export class Shop extends EventEmitter {
     if (!clean(form.owner)) return { ok: false, field: 'owner', error: 'Customer name is required.' };
 
     let v = this.state.vehicles.find((x) => x.number === number);
+    // A misheard look-alike plate ("AV" for "AB") shows up as a model that doesn't match the bike on record.
+    const norm = (m) => String(m || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (v && form.model && norm(form.model) !== norm(v.model) && !form.modelChanged) {
+      const twin = this.state.vehicles.find((x) => x !== v && norm(x.model) === norm(form.model) && levenshtein(x.number, number) <= 1);
+      return { ok: false, field: 'number', error: `${number} is on record as a ${v.model} (${v.owner}), not a ${form.model}.${twin ? ` Did you mean ${twin.number} (${twin.model}, ${twin.owner})?` : ' Check the number, or correct the model.'}` };
+    }
     if (v && this.openJobFor(v.id)) return { ok: false, field: 'number', error: `${number} already has an open job sheet (${this.openJobFor(v.id).id}).` };
     const lang = ['ta', 'en', 'hi'].includes(form.lang) ? form.lang : 'ta';
     if (!v) {
@@ -286,21 +307,26 @@ export class Shop extends EventEmitter {
     if (!job) return { ok: false, status: 'no_job', say: `${r.vehicle.number} has no open job sheet. Reception must create one first.` };
     if (!WORKABLE.includes(job.status)) return { ok: false, status: 'locked', say: `${r.vehicle.number} is at "${STATUS_LABEL[job.status]}". Mechanics cannot change it now.` };
     const prev = this.activeJob(ctx);
+    if (prev && prev.id !== job.id) this.releaseIfIdle(prev, ctx.employee.id);
     ctx.activeJobId = job.id;
     for (const id of ctx.pending.keys()) ctx.pending.delete(id); // read-backs never carry over to another bike
     const m = job.mechanics[ctx.employee.id] || { since: Date.now() };
     m.last = Date.now();
+    m.finishedAt = null; // back on the bike: working again
     job.mechanics[ctx.employee.id] = m;
     this.addLog(ctx.employee, 'active_bike', `${ctx.employee.name} is now on ${r.vehicle.number}${prev && prev.id !== job.id ? ` (was ${this.vehicleById(prev.vehicleId).number})` : ''}`, job.id);
     this.emit('context', { employeeId: ctx.employee.id, jobId: job.id });
     this.changed(job.id);
-    return { ok: true, active_bike: r.vehicle.number, ...this.jobBrief(job), say: 'Say the bike number, model and the pending work in one short sentence. Every update now goes to this bike.' };
+    return { ok: true, active_bike: r.vehicle.number, ...this.jobBrief(job), say: 'Say the bike number, model and the pending work in one short sentence. Every update now goes to this bike.' + (ctx.capture ? ' Then listen silently.' : '') };
   }
 
   /** Which of the candidate bikes does a reply point to? Uses the parts of the plates that differ ("AB" vs "AV"), model or owner. */
   pickCandidate(cands, reply) {
+    // Model / owner words from the reply as heard ("FZ-S FI" stays intact); plate letters from the letter-joined form.
+    const plain = (x) => String(x).toLowerCase().replace(/[^a-z0-9\u0B80-\u0BFF\u0900-\u097F]+/g, ' ').trim();
+    const words = ` ${plain(reply)} `;
+    reply = spokenLetters(reply);
     const flat = normalizePlate(reply);
-    const words = String(reply).toLowerCase();
     const hits = cands.filter((v) => {
       const others = cands.filter((o) => o !== v);
       // The letters/digits that make this plate different from the others, e.g. "AB" in TN45AB1234 vs TN45AV1234.
@@ -308,7 +334,9 @@ export class Shop extends EventEmitter {
       const uniqueSeries = series && others.every((o) => !o.number.includes(series));
       return flat.includes(v.number)
         || (uniqueSeries && new RegExp(`(^|[^A-Z])${series}([^A-Z]|$)`).test(String(reply).toUpperCase().replace(/[\s.-]/g, ' ')))
-        || words.includes(v.model.toLowerCase()) || words.includes(v.owner.toLowerCase().split(' ')[0]);
+        || words.includes(` ${plain(v.model)} `) || words.includes(` ${plain(v.owner).split(' ')[0]} `)
+        // "FZ" for "FZ-S FI", "R15" for "R15 V4": the first word of the model, said on its own.
+        || words.includes(` ${plain(v.model).split(' ')[0]} `);
     });
     return hits.length === 1 ? hits[0] : null;
   }
@@ -325,6 +353,12 @@ export class Shop extends EventEmitter {
     const job = this.activeJob(ctx);
     const v = job && this.vehicleById(job.vehicleId);
     return { ok: true, name: part.name, stock: part.stock, price: part.price, fits_active_bike: v ? fits(part, v.model) : null };
+  }
+
+  /** Pending work on the job that a part is probably for ("Front brake pad" -> "Front brake noise"). */
+  relatedPending(job, partName) {
+    const words = partName.toLowerCase().split(/\W+/).filter((w) => w.length > 3 && !['change', 'with'].includes(w));
+    return job.activities.find((a) => a.status === 'pending' && words.some((w) => a.name.toLowerCase().includes(w))) || null;
   }
 
   findActivity(job, name) {
@@ -363,13 +397,25 @@ export class Shop extends EventEmitter {
     let readback = '';
     let consent = false;
     let amount = 0;
-    const fail = (code, say) => { this.addLog(ctx.employee, 'blocked', `${kind}: ${code} – ${say}`, job.id); this.changed(); return { ok: false, code, say }; };
+    // "Haan. Plug badal diya": the yes to the last read-back came joined to the next update (common in noise).
+    // Honour it before moving on, but only when the answer STARTS with a yes and has no no in it.
+    let alsoSaved = null;
+    for (const old of [...ctx.pending.values()]) {
+      const said = saidSince(ctx, old.createdAt);
+      const head = said.split(/[\s,.!?।]+/).filter(Boolean).slice(0, 2).join(' ');
+      if (old.action.jobId === job.id && yesOrNo(head) === 'yes' && !NO.test(said)) {
+        const r = this.confirm(ctx, old.id);
+        if (r.ok) alsoSaved = r.summary || (r.status === 'waiting_customer' ? 'customer asked' : r.status);
+      }
+    }
+    const also = alsoSaved ? { also_saved: alsoSaved } : {};
+    const fail = (code, say) => { if (!ctx.quiet) { this.addLog(ctx.employee, 'blocked', `${kind}: ${code} – ${say}`, job.id); this.changed(); } return { ok: false, code, say: alsoSaved ? `(Their yes to the previous read-back was saved: ${alsoSaved}. Tell them.) ${say}` : say, ...also }; };
 
     switch (kind) {
       case 'activity_done':
       case 'activity_not_needed': {
         const a = this.findActivity(job, args.activity);
-        if (!a) return fail('NOT_IN_JOB', `"${args.activity}" is not on ${tag}'s job sheet. Activities: ${job.activities.map((x) => x.name).join(', ')}. If it is extra work they found, use add_work.`);
+        if (!a) return fail('NOT_IN_JOB', `"${args.activity}" is not on ${tag}'s job sheet. Activities: ${job.activities.map((x) => x.name).join(', ')}. If they fitted a part, use add_part. Only work NOT yet done that the customer must approve is add_work.`);
         if (a.status === 'done') return fail('ALREADY_DONE', `${a.name} was already marked done by ${name(a.doneBy)} at ${new Date(a.doneAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}.`);
         if (kind === 'activity_not_needed' && !clean(args.note)) return fail('REASON_NEEDED', `Ask why ${a.name} is not needed (one line), then propose again with note.`);
         action.activityId = a.id;
@@ -390,17 +436,28 @@ export class Shop extends EventEmitter {
         const desc = clean(args.description, 80) || (args.part ? `${clean(args.part, 60)} change` : '');
         if (!desc) return fail('DESCRIPTION_NEEDED', 'Ask what the extra work is.');
         const existing = this.findActivity(job, desc);
-        if (existing && existing.name.toLowerCase() === desc.toLowerCase()) return fail('DUPLICATE_WORK', `${existing.name} is already on the job sheet.`);
+        if (existing && existing.status === 'pending' && existing.name.toLowerCase() === desc.toLowerCase()) return fail('DUPLICATE_WORK', `${existing.name} is already on the job sheet, still pending. They most likely finished it: propose activity_done for "${existing.name}" now.`);
+        if (existing && existing.name.toLowerCase() === desc.toLowerCase()) return fail('DUPLICATE_WORK', `${existing.name} is already on the job sheet (${existing.status === 'done' ? 'done' : existing.status}).`);
         const l = this.labourFor(desc);
         action.description = desc;
         action.labourCode = l?.code || null;
         amount = l?.rate || 0;
-        if (args.part) {
-          const part = findPart(this.state.parts, args.part);
+        // "Chain kit change" names a stock part: quote the customer for the part too, not just the labour.
+        let partQuery = args.part;
+        if (!partQuery) {
+          const named = findPart(this.state.parts.filter((x) => fits(x, v.model)), desc);
+          // Only a clear part name ("chain kit", "air filter"), never a single loose word ("clutch overhaul").
+          const clear = named && [named.name, ...(named.aliases || [])].some((n) => n.includes(' ') && desc.toLowerCase().includes(n.toLowerCase()));
+          if (clear && named.stock >= qty && !job.lines.some((l) => l.sku === named.sku)) partQuery = named.name;
+        }
+        if (partQuery) {
+          const part = findPart(this.state.parts, partQuery);
           if (!part) return fail('UNKNOWN_PART', `No part matches "${args.part}". Ask which part.`);
           if (!fits(part, v.model)) return fail('WRONG_MODEL', `${part.name} does not fit ${v.model}.`);
           const onJob = job.lines.find((l) => l.sku === part.sku);
           if (onJob && !args.allow_duplicate) {
+            const rel = this.relatedPending(job, part.name);
+            if (rel) return fail('PART_ALREADY_ON_JOB', `${part.name} is already on this job (added by ${name(onJob.addedBy)}). They most likely mean "${rel.name}" is finished: propose activity_done for "${rel.name}" now.`);
             const pendingWork = job.activities.filter((a) => a.status === 'pending').map((a) => a.name);
             return fail('PART_ALREADY_ON_JOB', `${part.name} is already on this job (added by ${name(onJob.addedBy)}). This is not new work. If they finished the work it was for, propose activity_done for it${pendingWork.length ? ` (pending: ${pendingWork.join(', ')})` : ''}. Only if a second ${part.name} is really needed, ask and use allow_duplicate=true.`);
           }
@@ -429,6 +486,8 @@ export class Shop extends EventEmitter {
         // "Chain kit maathiten" when the kit is already on the job for pending work means the work is done, not a second kit.
         const forWork = dup && job.activities.find((a) => a.status === 'pending' && ((a.labourCode && a.labourCode === this.labourFor(part.name)?.code) || a.name.toLowerCase().includes(part.name.toLowerCase())));
         if (forWork && !args.allow_duplicate) return fail('PART_ALREADY_ON_JOB', `${part.name} is already on the job for "${forWork.name}" (added by ${name(dup.addedBy)}). If they finished that work, propose activity_done for "${forWork.name}". Only if a second ${part.name} was really fitted, ask and use allow_duplicate=true.`);
+        const rel = dup && this.relatedPending(job, part.name);
+        if (dup && rel && !args.allow_duplicate) return fail('DUPLICATE_PART', `${part.name} was already added by ${name(dup.addedBy)}. They most likely mean "${rel.name}" is finished: propose activity_done for "${rel.name}" now. Only if they say a second ${part.name} was fitted, use allow_duplicate=true.`);
         if (dup && !args.allow_duplicate) return fail('DUPLICATE_PART', `${part.name} was already added by ${name(dup.addedBy)}${recent(dup.at) ? ' a short while ago' : ''}. Ask if a second one is really needed; if yes, propose again with allow_duplicate=true.`);
         action.sku = part.sku;
         consent = !!args.extra_work;
@@ -486,12 +545,17 @@ export class Shop extends EventEmitter {
     // The bike is on screen and was confirmed when it was picked; repeating the plate in every read-back costs 2–3 s of speech.
     readback = readback.replace(new RegExp(`^${tag}: `), '');
     readback = readback.charAt(0).toUpperCase() + readback.slice(1);
-    for (const id of ctx.pending.keys()) ctx.pending.delete(id); // one read-back at a time
+    // One read-back at a time. An unanswered one is replaced, and the model is told so it can ask again.
+    const dropped = [...ctx.pending.values()].filter((x) => x.action.jobId === job.id).map((x) => x.readback);
+    for (const id of ctx.pending.keys()) ctx.pending.delete(id);
     const id = `P${this.counters.pending++}`;
     ctx.pending.set(id, { id, action, readback, amount, consent, createdAt: Date.now() });
-    this.addLog(ctx.employee, 'readback', readback, job.id, { pendingId: id, via: 'agent' });
-    this.emit('pending', { employeeId: ctx.employee.id, pending: { id, readback, jobId: job.id } });
-    return { ok: true, pending_id: id, bike: tag, readback, say: 'Say this back in a few words in the mechanic\'s language, ending with "sari-aa?". Do not say the bike number. Wait for their answer before confirm_update.' };
+    if (!ctx.quiet) {
+      this.addLog(ctx.employee, 'readback', readback, job.id, { pendingId: id, via: 'agent' });
+      this.emit('pending', { employeeId: ctx.employee.id, pending: { id, readback, jobId: job.id } });
+    }
+    if (dropped.length) { also.not_saved = dropped; ctx.reask = dropped; }
+    return { ok: true, ...also, pending_id: id, bike: tag, readback, say: (dropped.length ? `NOT saved (no yes heard): ${dropped.join('; ')}. After this one, ask about it again. ` : '') + (alsoSaved ? `First say the previous update was saved (${alsoSaved}) in 2-3 words. Then s` : 'S') + 'ay this back in a few words in the mechanic\'s language, ending with "sari-aa?" (Hindi: "theek hai?", English: "correct?"). Do not say the bike number. Wait for their answer before confirm_update.' };
   }
 
   confirm(ctx, pendingId) {
@@ -516,13 +580,22 @@ export class Shop extends EventEmitter {
     this.emit('pending', { employeeId: ctx.employee.id, pending: null });
     this.counters.humanSteps++;
     const job = this.jobById(p.action.jobId);
+    if (p.batch) return this.applyFinish(ctx, job, p);
+    if (p.manager) return this.applyManager(ctx, job, p);
     if (p.consent) return this.askCustomer(ctx, job, p);
     const r = this.apply(job, p.action, ctx.employee);
     if (r.undo) { ctx.undo.push(r.undo); ctx.undo = ctx.undo.slice(-20); }
-    return { ok: true, status: 'done', summary: r.summary, active_bike: this.vehicleById(job.vehicleId).number };
+    const reask = ctx.reask?.length ? ctx.reask : null;
+    ctx.reask = null;
+    return { ok: true, status: 'done', summary: r.summary, active_bike: this.vehicleById(job.vehicleId).number,
+      ...(reask ? { say: `Saved. Then ask again about the earlier one that was NOT saved (no yes heard): ${reask.join('; ')}. Propose it again.` } : {}) };
   }
 
   cancel(ctx, pendingId) {
+    // A read-back is cancelled by the mechanic's answer, not by the model second-guessing words said before it
+    // ("oil maathiten, illa illa, air filter" → the "illa" was already handled by proposing the air filter).
+    const p = ctx.pending.get(pendingId);
+    if (p && ctx.lastUserInputAt <= p.createdAt) return { ok: false, code: 'NO_ANSWER_YET', say: 'The mechanic has not answered this read-back yet. Keep it and wait for their answer.' };
     const had = ctx.pending.delete(pendingId);
     if (had) { this.addLog(ctx.employee, 'cancelled', `Cancelled ${pendingId}`, ctx.activeJobId); this.emit('pending', { employeeId: ctx.employee.id, pending: null }); }
     return { ok: true, cancelled: had };
@@ -670,7 +743,9 @@ export class Shop extends EventEmitter {
       if (part && part.stock < a.action.qty) summary = `but ${part.name} is now out of stock`;
       else summary = this.apply(job, a.action, this.publicEmployee(asker) || decidedBy).summary;
     }
-    const text = `CUSTOMER ${approved ? 'APPROVED' : 'DECLINED'} for ${this.vehicleById(job.vehicleId).number}: ${a.readback}. ${approved ? summary : 'Nothing was changed.'}`;
+    const mechs = Object.values(job.mechanics);
+    const auto = mechs.length && mechs.every((m) => m.finishedAt) ? this.tryComplete(job, this.publicEmployee(this.employee(a.askedBy)) || decidedBy) : null;
+    const text = `CUSTOMER ${approved ? 'APPROVED' : 'DECLINED'} for ${this.vehicleById(job.vehicleId).number}: ${a.readback}. ${approved ? summary : 'Nothing was changed.'}${auto?.ok ? ' All work is finished, so the job went to the manager.' : ''}`;
     this.notify({ employeeId: a.askedBy, jobId: job.id, type: 'consent_result', text });
     this.emit('agent-event', { employeeId: a.askedBy, text });
     this.changed(job.id);
@@ -695,6 +770,7 @@ export class Shop extends EventEmitter {
       job.status = 'returned';
       // The manager's note becomes work on the checklist, so the job cannot go back for review until it is resolved.
       job.activities.push(this.newActivity(`Manager: ${clean(note, 70)}`, { source: 'manager', labour: null, by: actor.id }));
+      for (const m of Object.values(job.mechanics)) m.finishedAt = null;
       for (const id of Object.keys(job.mechanics)) {
         const text = `MANAGER RETURNED ${v.number}: ${clean(note, 300)}`;
         this.notify({ employeeId: id, jobId: job.id, type: 'returned', text });
@@ -812,6 +888,7 @@ export class Shop extends EventEmitter {
         bill: t,
         upi: shop.upiId ? `upi://pay?pa=${encodeURIComponent(shop.upiId)}&pn=${encodeURIComponent(shop.name)}&am=${t.total}&cu=INR&tn=${encodeURIComponent(`${job.id} ${v.number}`)}` : null,
         response: job.customer.response, note: job.customer.note, paid: job.payment, thanks: job.customer.thanks || null,
+        offer: job.customer.offer ? { pct: job.customer.offer.pct, saved: job.customer.offer.saved } : null,
       } : null,
     };
   }
@@ -822,6 +899,10 @@ export class Shop extends EventEmitter {
     if (!['customer_notified', 'customer_confirmed'].includes(job.status)) return { ok: false, error: 'Nothing to confirm yet.' };
     if (!['confirmed', 'query'].includes(response)) return { ok: false, error: 'Bad response.' };
     const v = this.vehicleById(job.vehicleId);
+    if (response === 'query' && OFFER_RE.test(String(note || ''))) {
+      const offer = this.customerOffer(job, clean(note, 300));
+      if (offer) return offer;
+    }
     job.customer = { ...job.customer, response, note: clean(note, 300), respondedAt: Date.now() };
     job.status = response === 'confirmed' ? 'customer_confirmed' : 'manager_review';
     this.counters.humanSteps++;
@@ -859,3 +940,5 @@ export class Shop extends EventEmitter {
   history(jobId) { return this.log.filter((e) => e.jobId === jobId); }
 }
 
+
+installCapture(Shop);

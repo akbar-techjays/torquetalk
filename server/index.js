@@ -193,7 +193,8 @@ function liveStatus(u, extra = {}) {
 }
 
 async function startLive(u, ws) {
-  u.audioOwner = ws;
+  if (ws) u.audioOwner = ws;
+  if (u.connecting) { await u.connecting; liveStatus(u); return; }
   clearTimeout(u.idleTimer);
   if (u.live?.open) { liveStatus(u); return; }
   u.live?.close();
@@ -212,10 +213,13 @@ async function startLive(u, ws) {
   live.on('metrics', (m) => sendTo(u, { type: 'metrics', ...m }));
   live.on('error', (e) => console.error('live error', u.user.id, e));
   try {
-    await live.connect();
+    u.connecting = live.connect();
+    await u.connecting;
   } catch (e) {
     console.error('connect failed', e.message);
     liveStatus(u, { status: { state: 'error', error: e.message } });
+  } finally {
+    u.connecting = null;
   }
 }
 
@@ -265,13 +269,17 @@ wss.on('connection', (ws, _req, user) => {
     try { msg = JSON.parse(data.toString()); } catch { return; }
     switch (msg.type) {
       case 'start': await startLive(u, ws); break;
-      case 'stop': if (ws === u.audioOwner) stopLive(u); break;
+      // Screen opened: connect the agent in the background so the first tap on the mic is instant.
+      case 'warm': if (['mechanic', 'reception', 'manager'].includes(user.role)) startLive(u, null); break;
+      // Mic off: keep the agent connected (the next tap is instant); it closes 2 min after the last screen goes away.
+      case 'stop': if (ws === u.audioOwner) { u.live?.endAudio(); liveStatus(u); } break;
       case 'audio_end': if (ws === u.audioOwner) u.live?.endAudio(); break;
       case 'take_audio': u.audioOwner = ws; liveStatus(u); break;
       case 'text': {
         const text = String(msg.text || '').slice(0, 500).trim();
         if (!text) break;
         if (!u.live?.open) await startLive(u, ws);
+        if (!u.audioOwner || u.audioOwner.readyState !== 1) u.audioOwner = ws; // replies are spoken on the screen that typed
         u.live?.sendText(text);
         break;
       }

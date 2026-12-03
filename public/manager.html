@@ -3,10 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0f1216">
+<meta name="theme-color" content="#e8730a">
 <title>TorqueTalk · Manager</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Outfit:wght@600;700&family=Noto+Sans+Tamil:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/css/app.css">
 <style>
   main.page { max-width: 1400px; }
@@ -65,6 +63,15 @@
   .hist ol { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 6px; font-size: 13px; }
   .hist li { display: grid; grid-template-columns: 70px 1fr; gap: 8px; }
   .hist li .t { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .back { display: none; justify-self: start; color: var(--info); font-weight: 700; padding-left: 4px; }
+  @media (max-width: 999px) {
+    body.detail .queue, body.detail footer.foot { display: none; }
+    body:not(.detail) .review { display: none; }
+    .back { display: inline-flex; }
+    .actions { position: sticky; bottom: 0; background: var(--panel); padding: 10px 0 calc(6px + var(--safe-b)); }
+    .actions button { flex: 1; min-height: 52px; }
+  }
+  .qrow { box-shadow: var(--shadow); }
   footer.foot { display: flex; justify-content: flex-end; padding-top: 8px; }
   .counter { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 13px; }
   .counter select { max-width: 100%; }
@@ -80,7 +87,6 @@
   <footer class="foot"><button id="reset" class="bad">Reset demo data</button></footer>
 </main>
 <dialog id="photoDlg"><img id="photoBig" alt="Job photo"><form method="dialog" style="text-align:right;margin-top:8px"><button>Close</button></form></dialog>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script type="module" src="/js/manager.js"></script>
 </body>
 </html>

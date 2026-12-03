@@ -29,15 +29,24 @@ const shop = new Shop({ seedPath });
 const sessions = new Map();
 const stats = { yes: 0, codeLeaks: 0, firstAudio: [], blocked: [] };
 
+/** Print what the agent said so far (turnComplete can arrive before the speech that follows a tool call). */
+function flush(s) {
+  if (/tool_code|propose_update|confirm_update|pending_id|```/.test(s.agentText)) stats.codeLeaks++;
+  if (s.agentText.trim()) { console.log(`     🤖 ${s.agentText.trim()}`); s.lastSaid = s.agentText.trim(); }
+  s.agentText = '';
+}
+
 async function session(id) {
   if (sessions.has(id)) return sessions.get(id);
   const emp = shop.publicEmployee(shop.employee(id));
-  const s = { emp, form: {}, agentText: '', last: Date.now() };
+  const s = { emp, form: {}, agentText: '', last: Date.now(), lastTool: 0, lastSpeech: 0 };
   s.agent = new Agent(shop, emp, { onForm: (f) => Object.assign(s.form, f) });
   s.live = new LiveSession(s.agent, { apiKey: process.env.GEMINI_API_KEY, model: MODEL });
-  s.live.on('transcript', (t) => { s.last = Date.now(); if (t.who === 'agent') s.agentText += t.text; });
+  s.live.on('transcript', (t) => { s.last = Date.now(); if (t.who === 'agent') { s.agentText += t.text; s.lastSpeech = Date.now(); } });
   s.live.on('tool', (t) => {
+    flush(s);
     s.last = Date.now();
+    s.lastTool = Date.now();
     if (t.result?.ok === false) stats.blocked.push(t.result.code || t.result.status);
     const r = t.result || {};
     console.log(`     ⚙ ${t.name} → ${r.ok === false ? `BLOCKED ${r.code || r.status}` : r.summary || r.readback || r.active_bike || r.status || (r.filled || []).join(',') || 'ok'}`);
@@ -45,9 +54,6 @@ async function session(id) {
   s.live.on('turn', (t) => {
     s.last = Date.now();
     if (t.serverFirstAudioMs != null) stats.firstAudio.push(t.serverFirstAudioMs);
-    if (/tool_code|propose_update|confirm_update|pending_id|```/.test(s.agentText)) stats.codeLeaks++;
-    if (s.agentText.trim()) console.log(`     🤖 ${s.agentText.trim()}`);
-    s.agentText = '';
   });
   await s.live.connect();
   sessions.set(id, s);
@@ -58,9 +64,15 @@ shop.on('agent-event', ({ employeeId, text }) => sessions.get(employeeId)?.live.
 /** Say (or type) one line as an employee and wait until their agent goes quiet. */
 async function line(id, text, pcm) {
   const s = await session(id);
+  // Like a real mechanic: answer an open read-back before moving on, and don't say "sari" when nothing was asked.
+  const isYes = /^(sari|ok|aama|haan)\b/i.test(text);
+  const open = s.agent.ctx.pending.size > 0;
+  if (!pcm && !isYes && open) { console.log('     (answers the open read-back first)'); await line(id, 'sari'); }
+  if (!pcm && isYes && !open && !/\?\s*$/.test(s.lastSaid || '')) { console.log(`  ${s.emp.name}: (skips "${text}", nothing was asked)`); return; }
   if (/^(sari|ok|aama|haan)/i.test(text)) stats.yes++;
   console.log(`  ${s.emp.name}: ${pcm || VOICE ? '(spoken) ' : ''}${text}`);
-  s.last = Date.now();
+  const sent = Date.now();
+  s.last = sent - 1;
   if (pcm || VOICE) {
     const audio = pcm || tts(text, tmp);
     await streamPcm((buf) => s.live.sendAudio(buf), audio, noise);
@@ -68,11 +80,14 @@ async function line(id, text, pcm) {
     s.live.sendText(text);
   }
   const t0 = Date.now();
-  await new Promise((r) => setTimeout(r, 2500));
-  while (Date.now() - s.last < 3000 && Date.now() - t0 < 30000) {
+  // Like a person: wait for the agent to start answering, then until it has gone quiet AND has spoken since its last
+  // tool call (the read-back or question).
+  while (s.last < sent && Date.now() - t0 < 20000) await new Promise((r) => setTimeout(r, 100));
+  while ((Date.now() - s.last < 3000 || s.lastSpeech < s.lastTool) && Date.now() - t0 < 40000) {
     await new Promise((r) => setTimeout(r, 200));
     if (noise && (pcm || VOICE)) s.live.sendAudio(Buffer.from(Int16Array.from(noise(CHUNK, 3000)).buffer));
   }
+  flush(s);
 }
 
 // Customer approves any extra work on their link after 1.5 s.
@@ -106,6 +121,10 @@ async function main() {
     'chain romba loose, chain kit maathanum', 'sari', 'brake noise sari aayiduchu, pad maathinathum', 'sari', 'chain kit maathiten', 'sari',
     'ellam mudinjiduchu, service complete', 'sari']) await line('M02', t);
 
+  if (job.status !== 'manager_review') {
+    console.log(`\n— Not in review yet (${job.status}), Karthik tries again`);
+    for (const t of ['service complete', 'sari']) await line('M02', t);
+  }
   console.log('\n— Manager returns it');
   console.log('     return:', shop.review(job.id, 'return', 'Check rear brake also', mgr).ok);
   await new Promise((r) => setTimeout(r, 3000));
@@ -118,6 +137,7 @@ async function main() {
 }
 
 function finish(withChecks, job, form) {
+  for (const s of sessions.values()) flush(s);
   for (const s of sessions.values()) s.live.close();
   if (withChecks && job) {
     const name = (id) => shop.employee(id)?.name;

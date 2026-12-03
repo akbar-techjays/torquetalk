@@ -79,7 +79,7 @@ function render(d) {
 
   if (f?.upi && !f.paid) {
     const box = document.getElementById('upiQr');
-    if (box && window.QRCode) new window.QRCode(box, { text: f.upi, width: 180, height: 180 });
+    if (box) import('/js/app.js').then(({ drawQr }) => drawQr(box, f.upi, 180));
   }
 }
 

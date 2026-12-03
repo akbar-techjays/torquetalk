@@ -2,142 +2,168 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0f1216">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#e8730a">
 <title>TorqueTalk · Mechanic</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Outfit:wght@600;700&family=Noto+Sans+Tamil:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/css/app.css">
 <style>
-  main.mech { max-width: 1200px; margin: 0 auto; padding: 12px 16px 16px; display: grid; gap: 12px; }
-  @media (min-width: 900px) {
-    main.mech { grid-template-columns: minmax(0, 1fr) 380px; align-items: start; }
-    #panel { position: sticky; top: 70px; height: calc(100dvh - 86px); }
-    .side { grid-column: 2; grid-row: 1; }
-  }
-  @media (max-width: 899px) { #panel { height: 60dvh; } }
-  .strip { display: none; }
-  @media (max-width: 899px) {
-    .strip { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--accent); }
-    .strip.none { border-left-color: var(--line); }
-    .strip .p { font-family: var(--display); font-size: 20px; letter-spacing: .05em; }
-  }
-  .bike { display: grid; gap: 8px; border-left: 4px solid var(--accent); }
-  .bike.none { border-left-color: var(--line); }
-  .bike .plate { font-family: var(--display); font-size: 26px; letter-spacing: .06em; }
-  .bike .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .acts { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-  .acts li { display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px; border-radius: 10px; background: var(--panel-2); }
-  .acts .tick { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); flex-shrink: 0; display: grid; place-items: center; font-size: 13px; }
-  .acts li.done .tick { background: var(--ok); border-color: var(--ok); color: #04130a; }
-  .acts li.not_needed .tick { border-color: var(--muted); color: var(--muted); }
+  #talk { flex: 1.3; }
+  @media (min-width: 900px) { #job { flex: 1; } #bikes { flex: .75; } }
+  .bikebar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 12px 0; padding: 10px 14px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); border-left: 5px solid var(--accent); text-align: left; min-height: 56px; flex-shrink: 0; }
+  .bikebar.none { border-left-color: var(--line); color: var(--muted); }
+  .plate { font-size: 22px; font-weight: 800; letter-spacing: .04em; white-space: nowrap; }
+  .bikebar .plate { font-size: 19px; }
+  .sub { color: var(--muted); font-size: 14px; }
+  .acts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .acts li { display: flex; align-items: flex-start; gap: 12px; padding: 12px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }
+  .tick { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--line); flex-shrink: 0; display: grid; place-items: center; font-size: 14px; font-weight: 800; background: var(--panel); }
+  .acts li.done .tick { background: var(--ok); border-color: var(--ok); color: #fff; }
+  .acts li.not_needed .tick { color: var(--muted); }
   .acts li.not_needed .nm { text-decoration: line-through; color: var(--muted); }
-  .acts .by { font-size: 12px; color: var(--muted); }
-  .badge { font-size: 11px; padding: 1px 6px; border-radius: 6px; background: color-mix(in srgb, var(--warn) 25%, transparent); color: var(--warn); margin-left: 6px; }
-  table.items { width: 100%; border-collapse: collapse; font-size: 14px; }
-  table.items td { padding: 5px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
-  table.items td:last-child { text-align: right; white-space: nowrap; }
-  .total { display: flex; justify-content: space-between; font-weight: 700; margin-top: 8px; font-size: 16px; }
-  .bikes { display: grid; gap: 6px; }
-  .bikes button { display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: left; padding: 10px 12px; }
-  .bikes button.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel-2)); }
-  .bikes .p { font-family: var(--display); letter-spacing: .04em; }
-  .note-box { background: color-mix(in srgb, var(--bad) 14%, var(--panel)); border: 1px solid color-mix(in srgb, var(--bad) 45%, transparent); border-radius: 10px; padding: 8px 10px; font-size: 14px; }
-  .warn-box { background: color-mix(in srgb, var(--warn) 12%, var(--panel)); border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent); border-radius: 10px; padding: 8px 10px; font-size: 14px; }
+  .acts li.pending .tick { border-color: var(--warn); }
+  .nm { font-weight: 600; }
+  .by { font-size: 13px; color: var(--muted); }
+  .tag { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; margin-left: 6px; vertical-align: 2px; }
+  .tag.extra { background: var(--warn-soft); color: var(--warn); } .tag.mgr { background: var(--bad-soft); color: var(--bad); } .tag.out { background: var(--info-soft); color: var(--info); }
+  .items .row { display: flex; justify-content: space-between; gap: 10px; font-size: 15px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .items .row:last-child { border-bottom: 0; }
+  .total { display: flex; justify-content: space-between; font-weight: 800; font-size: 18px; }
+  .alert { border-radius: 12px; padding: 10px 12px; font-size: 15px; }
+  .alert.bad { background: var(--bad-soft); color: var(--bad); } .alert.warn { background: var(--warn-soft); color: var(--warn); }
+  .progress { height: 8px; border-radius: 4px; background: var(--panel-2); overflow: hidden; }
+  .progress i { display: block; height: 100%; background: var(--ok); border-radius: 4px; }
+  .bikes { display: grid; gap: 10px; }
+  .bikes button { display: grid; gap: 4px; text-align: left; padding: 14px; border-radius: var(--radius); background: var(--panel); }
+  .bikes button.active { border: 2px solid var(--accent); background: var(--accent-soft); }
+  .bikes .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .bikes .plate { font-size: 18px; }
+  .empty { text-align: center; color: var(--muted); padding: 30px 10px; line-height: 1.6; }
+  h3.sec { margin: 4px 0 0; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 </style>
 </head>
-<body>
+<body class="shell">
 <header id="topbar"></header>
-<main class="mech">
-  <button id="strip" class="strip none" type="button" aria-label="Active bike"></button>
-  <section id="panel"></section>
-  <div class="side" style="display:grid;gap:12px">
-    <section id="bike" class="card bike none"></section>
-    <section class="card">
-      <h3>My bikes</h3>
-      <div id="bikes" class="bikes"></div>
-    </section>
-  </div>
+<main>
+  <section id="talk" class="pane flush">
+    <button id="bikebar" class="bikebar none" type="button"></button>
+    <div id="panel"></div>
+  </section>
+  <section id="job" class="pane" hidden></section>
+  <section id="bikes" class="pane" hidden><div id="bikeList" class="bikes"></div></section>
 </main>
+<nav class="tabs" id="tabs">
+  <button data-tab="talk" class="on"><span class="ic">🎤</span>Talk</button>
+  <button data-tab="job"><span class="ic">📋</span>Job sheet<span id="jobBadge" class="badge-n" hidden></span></button>
+  <button data-tab="bikes"><span class="ic">🏍</span>My bikes<span id="bikeBadge" class="badge-n" hidden></span></button>
+</nav>
 <script type="module">
-  import { topbar, connect, $, esc, rupees, toast, statusPill, ago, time } from '/js/app.js';
+  import { topbar, connect, $, esc, rupees, toast, statusPill, time } from '/js/app.js';
   import { createAgentPanel } from '/js/agent-ui.js';
 
+  const WORKABLE = ['received', 'in_service', 'returned'];
   let board = null;
   let activeJobId = null;
-  let me = null;
-  const WORKABLE = ['received', 'in_service', 'returned'];
+  let lastRender = '';
 
-  const tb = await topbar({ title: 'Mechanic', onOpenJob: (id) => switchTo(board?.jobs.find((j) => j.id === id)) });
-  me = tb.user;
+  // ---------- tabs ----------
+  function showTab(name) {
+    for (const b of $('tabs').querySelectorAll('button')) b.classList.toggle('on', b.dataset.tab === name);
+    for (const id of ['talk', 'job', 'bikes']) $(id).hidden = id !== name;
+  }
+  $('tabs').onclick = (e) => { const b = e.target.closest('button[data-tab]'); if (b) showTab(b.dataset.tab); };
+
+  const tb = await topbar({ title: 'Mechanic', onOpenJob: (id) => { switchTo(board?.jobs.find((j) => j.id === id)); showTab('job'); } });
+  const me = tb.user;
 
   const conn = connect('mechanic', {
     onmessage: (msg) => {
-      panel.handle(msg);
+      ui.handle(msg);
       if (msg.type === 'board') { board = msg.board; render(); }
       else if (msg.type === 'context') { activeJobId = msg.jobId; render(); }
       else if (msg.type === 'notify') tb.notify(msg.item);
       else if (msg.type === 'toast') toast(msg.text, msg.kind);
     },
-    onaudio: (b) => panel.onAudio(b),
+    onaudio: (b) => ui.onAudio(b),
   });
-  const panel = createAgentPanel($('panel'), conn, {
-    placeholder: 'Type: "TN45AB1234 start", "oil change done"…',
+  const ui = createAgentPanel($('panel'), conn, {
+    placeholder: 'Type or tap 🎤…',
     recordButton: true,
-    hint: 'Tap 🎤 and say the bike number ("TN 45 AB 1234 paakaporen"). Then just say what you did: "oil change mudinjiduchu", "air filter maathiten", "450 rupees ku mirror vaanginen". Answer each read-back with "sari" or "illa".',
+    onPending: (p) => { if (p) showTab('talk'); },
+    hint: 'Tap <b>🎤</b> and say the bike number:<br><b>"TN 45 AB 1234 paakaporen"</b><br><br>Then say what you did:<br><b>"oil change mudinjiduchu"</b> · <b>"air filter maathiten"</b><br><b>"450 rupees ku mirror vaanginen"</b><br><br>Answer each question with <b>Sari</b> or <b>Illa</b>.',
   });
 
   function switchTo(job) {
     if (!job) return;
-    if (!WORKABLE.includes(job.status)) { toast(`${job.vehicle.number} is at "${job.statusLabel}"`, 'bad'); return; }
+    if (!WORKABLE.includes(job.status)) { toast(`${job.vehicle.number}: ${job.statusLabel}`, 'bad'); return; }
     conn.send({ type: 'set_bike', vehicleId: job.vehicleId });
   }
 
+  // ---------- render (skipped when nothing on screen changed) ----------
   function render() {
     if (!board) return;
     const job = board.jobs.find((j) => j.id === activeJobId);
-    const strip = $('strip');
-    strip.classList.toggle('none', !job);
-    strip.innerHTML = job
-      ? `<span><span class="p">${esc(job.vehicle.number)}</span> <small class="muted">${esc(job.vehicle.model)}</small></span><span class="muted" style="font-size:13px">${job.activities.filter((a) => a.status === 'pending').length} pending · ${rupees(job.bill.total)} ↓</span>`
-      : '<span class="muted">No bike selected – say the number</span><span class="muted">My bikes ↓</span>';
-    const box = $('bike');
-    box.classList.toggle('none', !job);
+    const mine = board.jobs.filter((j) => WORKABLE.includes(j.status))
+      .sort((a, b) => (b.mechanics[me.id] ? 1 : 0) - (a.mechanics[me.id] ? 1 : 0) || a.createdAt - b.createdAt);
+    const key = JSON.stringify([activeJobId, job?.version, job?.status, mine.map((j) => [j.id, j.status, j.version])]);
+    if (key === lastRender) return;
+    lastRender = key;
+
+    const pending = job ? job.activities.filter((a) => a.status === 'pending').length : 0;
+    const bar = $('bikebar');
+    bar.classList.toggle('none', !job);
+    bar.innerHTML = job
+      ? `<span><span class="plate">${esc(job.vehicle.number)}</span><br><span class="sub">${esc(job.vehicle.model)} · ${pending ? `${pending} to do` : 'all done ✓'}</span></span><span class="sub">Job sheet ›</span>`
+      : '<span>No bike selected<br><span class="sub">Say the number or pick one</span></span><span class="sub">My bikes ›</span>';
+    $('jobBadge').hidden = !pending;
+    $('jobBadge').textContent = pending;
+    $('bikeBadge').hidden = !mine.length;
+    $('bikeBadge').textContent = mine.length;
+
     if (!job) {
-      box.innerHTML = '<h3>No bike selected</h3><p class="muted" style="margin:0">Say the bike number, or tap one under My bikes.</p>';
+      $('job').innerHTML = '<div class="empty">No bike selected.<br>Say the bike number on the Talk tab,<br>or pick one under My bikes.</div>';
     } else {
       const v = job.vehicle;
       const lastReturn = job.status === 'returned' ? job.reviews.at(-1) : null;
       const waiting = job.approvals.filter((a) => a.status === 'waiting');
-      box.innerHTML = `
-        <div class="row"><span class="plate">${esc(v.number)}</span>${statusPill(job)}</div>
-        <div class="muted">${esc(v.model)} · ${esc(v.owner)} · ${esc(job.id)}${job.odometer ? ` · ${job.odometer.toLocaleString('en-IN')} km` : ''}${job.promisedAt ? ` · due ${esc(job.promisedAt)}` : ''}</div>
-        ${lastReturn ? `<div class="note-box"><b>Manager returned it:</b> ${esc(lastReturn.note)}</div>` : ''}
-        ${waiting.map((a) => `<div class="warn-box">Waiting for customer: ${esc(a.readback)}</div>`).join('')}
-        ${job.leakage.length ? `<div class="warn-box">Taken from counter, not on bill: ${job.leakage.map((m) => `${m.qty} × ${esc(m.name)}`).join(', ')}</div>` : ''}
+      const doneN = job.activities.filter((a) => a.status !== 'pending').length;
+      $('job').innerHTML = `
+        <div class="card" style="display:grid;gap:8px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span class="plate">${esc(v.number)}</span>${statusPill(job)}</div>
+          <div class="sub">${esc(v.model)} · ${esc(v.owner)}${job.odometer ? ` · ${job.odometer.toLocaleString('en-IN')} km` : ''}${job.promisedAt ? ` · due ${esc(job.promisedAt)}` : ''}</div>
+          <div class="progress"><i style="width:${job.activities.length ? Math.round(100 * doneN / job.activities.length) : 0}%"></i></div>
+          <div class="sub">${doneN} of ${job.activities.length} done · on this bike: ${job.mechanicList.map((m) => esc(m.name)).join(', ') || '—'}</div>
+        </div>
+        ${lastReturn ? `<div class="alert bad"><b>Manager returned it:</b> ${esc(lastReturn.note)}</div>` : ''}
+        ${waiting.map((a) => `<div class="alert warn">⏳ Waiting for customer: ${esc(a.readback)}</div>`).join('')}
+        ${job.leakage.length ? `<div class="alert warn">Taken from counter, not on the bill: ${job.leakage.map((m) => `${m.qty} × ${esc(m.name)}`).join(', ')}</div>` : ''}
+        <h3 class="sec">Work</h3>
         <ul class="acts">${job.activities.map((a) => `
           <li class="${a.status}"><span class="tick">${a.status === 'done' ? '✓' : a.status === 'not_needed' ? '–' : ''}</span>
-            <div><span class="nm">${esc(a.name)}</span>${a.source === 'found' ? '<span class="badge">extra</span>' : ''}
-            <div class="by">${a.status === 'done' ? `Done by ${esc(a.doneByName)} · ${time(a.doneAt)}` : a.status === 'not_needed' ? `Not needed: ${esc(a.note)} (${esc(a.doneByName)})` : 'Pending'}</div></div>
+            <div><span class="nm">${esc(a.name)}</span>${a.source === 'found' ? '<span class="tag extra">EXTRA</span>' : a.source === 'manager' ? '<span class="tag mgr">MANAGER</span>' : ''}
+            <div class="by">${a.status === 'done' ? `Done by ${esc(a.doneByName)} · ${time(a.doneAt)}` : a.status === 'not_needed' ? `Not needed: ${esc(a.note)}` : 'To do'}</div></div>
           </li>`).join('')}</ul>
-        ${job.lines.length || job.expenses.length ? `<table class="items">
-          ${job.lines.map((l) => `<tr><td>${l.qty} × ${esc(l.name)}${l.source === 'outside' ? ' <span class="badge">outside</span>' : ''}<div class="by muted" style="font-size:12px">${esc(l.addedByName)}</div></td><td>${rupees(l.price * l.qty)}</td></tr>`).join('')}
-          ${job.expenses.map((e) => `<tr><td>${esc(e.description)} <span class="badge">expense</span><div class="muted" style="font-size:12px">${esc(e.addedByName)}</div></td><td>${rupees(e.amount)}</td></tr>`).join('')}
-        </table>` : ''}
-        <div class="total"><span>Total so far (incl. GST)</span><span class="num">${rupees(job.bill.total)}</span></div>
-        <div class="muted" style="font-size:12px">On this bike: ${job.mechanicList.map((m) => esc(m.name)).join(', ') || '—'}</div>`;
+        ${job.lines.length || job.expenses.length ? `<h3 class="sec">Parts &amp; expenses</h3><div class="items card" style="padding:2px 14px">
+          ${job.lines.map((l) => `<div class="row"><span>${l.qty} × ${esc(l.name)}${l.source === 'outside' ? '<span class="tag out">OUTSIDE</span>' : ''}<br><span class="by">${esc(l.addedByName)}</span></span><span class="num">${rupees(l.price * l.qty)}</span></div>`).join('')}
+          ${job.expenses.map((e) => `<div class="row"><span>${esc(e.description)}<br><span class="by">${esc(e.addedByName)} · expense</span></span><span class="num">${rupees(e.amount)}</span></div>`).join('')}
+        </div>` : ''}
+        <div class="card total"><span>Total (incl. GST)</span><span class="num">${rupees(job.bill.total)}</span></div>`;
     }
 
-    const mine = board.jobs.filter((j) => WORKABLE.includes(j.status))
-      .sort((a, b) => (b.mechanics[me.id] ? 1 : 0) - (a.mechanics[me.id] ? 1 : 0) || a.createdAt - b.createdAt);
-    $('bikes').innerHTML = mine.length ? mine.map((j) => `
+    $('bikeList').innerHTML = mine.length ? '<h3 class="sec">Waiting or in service</h3>' + mine.map((j) => `
       <button data-job="${esc(j.id)}" class="${j.id === activeJobId ? 'active' : ''}">
-        <span><span class="p">${esc(j.vehicle.number)}</span><br><small class="muted">${esc(j.vehicle.model)} · ${esc(j.complaints.join(', '))}</small></span>
-        ${statusPill(j)}
-      </button>`).join('') : '<p class="muted">No bikes waiting. New job sheets from reception show up here.</p>';
+        <span class="top"><span class="plate">${esc(j.vehicle.number)}</span>${statusPill(j)}</span>
+        <span class="sub">${esc(j.vehicle.model)} · ${esc(j.complaints.join(', '))}</span>
+        ${j.mechanics[me.id] ? '<span class="sub">✓ You worked on this</span>' : ''}
+      </button>`).join('') : '<div class="empty">No bikes waiting.<br>New job sheets from reception show up here.</div>';
   }
-  $('strip').onclick = () => $('bike').scrollIntoView({ behavior: 'smooth' });
-  $('bikes').onclick = (e) => { const b = e.target.closest('button[data-job]'); if (b) switchTo(board.jobs.find((j) => j.id === b.dataset.job)); };
+
+  $('bikebar').onclick = () => showTab(activeJobId ? 'job' : 'bikes');
+  $('bikeList').onclick = (e) => {
+    const b = e.target.closest('button[data-job]');
+    if (!b) return;
+    switchTo(board.jobs.find((j) => j.id === b.dataset.job));
+    showTab('talk');
+  };
 </script>
 </body>
 </html>

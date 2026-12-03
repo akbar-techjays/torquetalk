@@ -44,6 +44,10 @@ export class LiveSession extends EventEmitter {
   async connect() {
     this.emit('status', { state: 'connecting' });
     const t0 = Date.now();
+    // Anything sent before the server's setupComplete is dropped, so connect() resolves only once the session is ready.
+    let ready;
+    this.ready = new Promise((r) => { ready = r; });
+    this._ready = ready;
     this.session = await this.ai.live.connect({
       model: this.model,
       config: this.config(),
@@ -54,6 +58,7 @@ export class LiveSession extends EventEmitter {
         onclose: (e) => this.onClose(e),
       },
     });
+    await Promise.race([this.ready, new Promise((r) => setTimeout(r, 5000))]);
     this.everConnected = true;
     this.emit('status', { state: 'connected', model: this.model, ms: Date.now() - t0 });
     this.retries = 0;
@@ -93,10 +98,10 @@ export class LiveSession extends EventEmitter {
   /** Typed chat input counts as the user speaking. */
   sendText(text) {
     if (!this.session || !text) return;
-    this.agent.noteUserInput(text);
+    const event = this.agent.noteUserInput(text);
     this.startTurn('text');
     this.emit('transcript', { who: 'user', text, final: true });
-    this.session.sendRealtimeInput({ text });
+    this.session.sendRealtimeInput({ text: event ? `${text}\nEVENT: ${event}` : text });
   }
 
   /** System events (customer/manager decisions). Not counted as the mechanic's yes. */
@@ -110,6 +115,7 @@ export class LiveSession extends EventEmitter {
   }
 
   async onMessage(m) {
+    if (m.setupComplete) this._ready?.();
     if (m.sessionResumptionUpdate?.resumable && m.sessionResumptionUpdate.newHandle) this.handle = m.sessionResumptionUpdate.newHandle;
     if (m.goAway) this.emit('status', { state: 'goaway', timeLeft: m.goAway.timeLeft });
     if (m.usageMetadata?.totalTokenCount) this.metrics.tokens += m.usageMetadata.totalTokenCount;
@@ -117,7 +123,8 @@ export class LiveSession extends EventEmitter {
     const sc = m.serverContent;
     if (sc) {
       if (sc.inputTranscription?.text) {
-        this.agent.noteUserInput(sc.inputTranscription.text);
+        const event = this.agent.noteUserInput(sc.inputTranscription.text);
+        if (event) this.sendEvent(event);
         this.startTurn('voice');
         this.turn.lastUserAt = Date.now();
         this.emit('transcript', { who: 'user', text: sc.inputTranscription.text });

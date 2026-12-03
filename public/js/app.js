@@ -46,15 +46,20 @@ export async function topbar({ title, onOpenJob } = {}) {
   const me = await api('/api/me');
   const user = me.user;
   const bar = $('topbar');
+  const initial = (user.name || '?').trim()[0].toUpperCase();
   bar.innerHTML = `
-    <div class="brand"><span class="logo">TT</span><b>${esc(title)}</b></div>
+    <div class="brand"><span class="logo">TT</span><span>${esc(title)}</span></div>
     <div class="who">
-      <button id="bell" class="bell" aria-label="Notifications">🔔<span id="bellCount" class="count" hidden></span></button>
-      <span class="name">${esc(user.name)} <span class="muted">· ${esc(user.role)}</span></span>
-      ${user.role === 'manager' ? '<nav class="mgr-nav"><a href="/reception">Reception</a><a href="/mechanic">Mechanic</a><a href="/manager">Manager</a></nav>' : ''}
-      <button id="logout" class="ghost">Log out</button>
+      <button id="bell" class="bell ghost" aria-label="Notifications">🔔<span id="bellCount" class="count" hidden></span></button>
+      <button id="avatar" class="avatar" aria-label="Account menu">${esc(initial)}</button>
     </div>
-    <div id="notes" class="notes" hidden></div>`;
+    <div id="notes" class="notes" hidden></div>
+    <div id="menu" class="menu" hidden>
+      <div class="me"><b>${esc(user.name)}</b><div class="muted" style="font-size:14px">${esc(user.id)} · ${esc(user.role)}</div></div>
+      ${user.role === 'manager' ? '<a href="/manager">📋 Manager</a><a href="/reception">🧾 Reception</a><a href="/mechanic">🔧 Mechanic</a>' : ''}
+      <button id="logout">↪ Log out</button>
+    </div>`;
+  $('avatar').onclick = (e) => { e.stopPropagation(); $('notes').hidden = true; $('menu').hidden = !$('menu').hidden; };
   $('logout').onclick = async () => { await api('/api/logout', { method: 'POST' }); location.href = '/login'; };
 
   let items = (await api('/api/notifications')).items || [];
@@ -69,7 +74,9 @@ export async function topbar({ title, onOpenJob } = {}) {
       </button>`).join('') : '<p class="muted">No notifications.</p>';
   };
   render();
-  $('bell').onclick = async () => {
+  $('bell').onclick = async (e) => {
+    e.stopPropagation();
+    $('menu').hidden = true;
     const open = $('notes').hidden;
     $('notes').hidden = !open;
     if (open && items.some((n) => !n.read)) {
@@ -82,7 +89,7 @@ export async function topbar({ title, onOpenJob } = {}) {
     const b = e.target.closest('.note');
     if (b?.dataset.job && onOpenJob) { $('notes').hidden = true; onOpenJob(b.dataset.job); }
   };
-  document.addEventListener('click', (e) => { if (!bar.contains(e.target)) $('notes').hidden = true; });
+  document.addEventListener('click', (e) => { if (!$('notes').contains(e.target)) $('notes').hidden = true; if (!$('menu').contains(e.target)) $('menu').hidden = true; });
 
   return {
     user,
@@ -95,4 +102,18 @@ export async function topbar({ title, onOpenJob } = {}) {
     },
     onNotify(fn) { listeners.push(fn); },
   };
+}
+
+/** Loads the QR library only when a QR code is actually shown (keeps first page load fast). */
+let qrLib = null;
+export function drawQr(el, text, size = 180) {
+  qrLib ??= new Promise((res, rej) => {
+    if (window.QRCode) return res();
+    const s = document.createElement('script');
+    s.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';
+    s.onload = res; s.onerror = rej;
+    document.head.append(s);
+  });
+  return qrLib.then(() => { el.innerHTML = ''; new window.QRCode(el, { text, width: size, height: size }); })
+    .catch(() => { el.textContent = 'QR unavailable offline – share the link below.'; });
 }

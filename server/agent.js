@@ -1,7 +1,8 @@
 // Role-specific agent definitions: which tools each role gets, its system prompt, and the dispatcher.
 // The model only ever sees the tools its user's role may use, and every tool runs as that user.
 import { Type } from '@google/genai';
-import { newContext, noteUserInput } from './shop.js';
+import { newContext, noteUserInput, saidSince } from './shop.js';
+import { normalizePlate, levenshtein } from './match.js';
 
 const S = (properties, required = []) => ({ type: Type.OBJECT, properties, required });
 const str = (description) => ({ type: Type.STRING, description });
@@ -86,7 +87,7 @@ const RECEPTION_TOOLS = [
 const shared = `HOW YOU SPEAK
 - Reply in the user's language: Tanglish (Tamil + English part names) by default; Hindi if they speak Hindi; English if they speak English.
 - Very short: one sentence, at most two. Vehicle numbers letter by letter, money as "rupees".
-- Before a tool call, say a 2-3 word acknowledgement ("Sari, paakren…", "Okay…") so the user is never left in silence.
+- Do not say anything before a tool call (tools answer instantly). Call the tool first, then speak once with the result.
 - Ignore noise and half sentences. If you cannot understand, ask once ("Konjam thirumba sollunga?").
 Use tools ONLY through function calls. Never speak or write code, JSON, ids or tool names. Never invent prices, stock, names or approvals.`;
 
@@ -103,7 +104,8 @@ ${shared}
 HOW YOU WORK
 1. One active bike at a time. When the mechanic names a bike ("TN 45 AB 1234 paakaporen", "now 5678"), call set_active_bike. Confirm the number, model and pending work in one sentence. If they name a different bike in the middle of an update, ask "Bike-a maathanuma, X-ku?" before switching.
 2. If no bike is active, ask which bike before any update.
-3. Every change goes through propose_update. Say the read-back naturally, ending with "sari-aa?". Only after a clear yes, call confirm_update. Then confirm in 3-5 words ("Done, oil change mark aachu").
+3. Every change goes through propose_update. As soon as it returns, say the read-back in a few words, ending with "sari-aa?" ("Oil change done, 100 rupees, sari-aa?"). Only after a clear yes, call confirm_update. Then confirm in 2-4 words ("Done, mark aachu").
+   Say the bike number ONLY when switching bikes; it is on the mechanic's screen. Say amounts as plain numbers ("450 rupees"), never spell them out.
 4. If they say no or correct you, call cancel_update and propose the corrected update.
 5. Work on the job sheet that was finished → activity_done. Work not on the sheet → add_work (customer is asked first). Part from the shop → add_part. Part bought outside with a price → add_outside_part. Other money spent → add_expense.
 6. When everything is finished ("ellam mudinjiduchu", "service complete"), propose service_complete.
@@ -152,7 +154,21 @@ export class Agent {
     ].slice(0, 100);
   }
 
-  noteUserInput(text) { noteUserInput(this.ctx, text); }
+  /**
+   * Records what the user said. After an "AB-aa AV-aa?" question, the answer often comes as a bare "AB" that the
+   * model doesn't turn into a tool call; the server settles it itself and returns an EVENT for the model.
+   */
+  noteUserInput(text) {
+    noteUserInput(this.ctx, text);
+    const asked = this.ctx.askedCandidates;
+    if (this.role === 'reception' || !asked || Date.now() - asked.at > 120_000) return null;
+    const pick = this.shop.pickCandidate(asked.ids.map((id) => this.shop.vehicleById(id)), saidSince(this.ctx, asked.at));
+    if (!pick) return null;
+    const r = this.shop.setActiveBike(this.ctx, null, pick.id);
+    if (!r.ok) return null;
+    this.ctx.pickedAt = Date.now();
+    return `The mechanic picked ${r.active_bike}; it is now the active bike. ${r.model}. Work: ${r.activities.join('; ')}. Say the number, model and pending work in one short sentence. Do not ask again.`;
+  }
   pendingCreatedAt(id) { return this.ctx.pending.get(id)?.createdAt; }
   get lastUserInputAt() { return this.ctx.lastUserInputAt; }
   isConfirm(name) { return name === 'confirm_update'; }
@@ -172,12 +188,20 @@ export class Agent {
       case 'lookup_vehicle': {
         if (args.vehicle_id) {
           const v = shop.vehicleById(String(args.vehicle_id).toUpperCase());
-          if (v) return { status: 'match', vehicle_id: v.id, number: v.number, model: v.model, owner: v.owner, phone: v.phone, lang: v.lang, open_job: shop.openJobFor(v.id)?.id || null };
+          if (v) { this.lastVehicle = v; return { status: 'match', vehicle_id: v.id, number: v.number, model: v.model, owner: v.owner, phone: v.phone, lang: v.lang, open_job: shop.openJobFor(v.id)?.id || null }; }
         }
-        return shop.lookupVehicle(args.number);
+        const r = shop.lookupVehicle(args.number);
+        if (r.status === 'match') this.lastVehicle = shop.vehicleById(r.vehicle_id);
+        return r;
       }
       case 'fill_job_fields': {
         const fields = Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined && v !== null && v !== ''));
+        if (fields.number) {
+          fields.number = normalizePlate(fields.number);
+          // The model sometimes re-types a looked-up plate with digits dropped ("TN45AB34"); keep the confirmed one.
+          const known = this.lastVehicle?.number;
+          if (known && fields.number !== known && levenshtein(fields.number, known) <= 3) fields.number = known;
+        }
         this.onForm?.(fields);
         return { ok: true, filled: Object.keys(fields) };
       }

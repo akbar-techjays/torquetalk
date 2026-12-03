@@ -2,98 +2,111 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0f1216">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#e8730a">
 <title>TorqueTalk · Reception</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Outfit:wght@600;700&family=Noto+Sans+Tamil:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/css/app.css">
 <style>
-  main.rec { max-width: 1200px; margin: 0 auto; padding: 12px 16px 16px; display: grid; gap: 12px; }
-  @media (min-width: 900px) {
-    main.rec { grid-template-columns: minmax(0, 1fr) 400px; align-items: start; }
-    #panel { position: sticky; top: 70px; height: calc(100dvh - 86px); grid-column: 2; grid-row: 1 / span 2; }
-  }
-  @media (max-width: 899px) { #panel { height: 42dvh; order: -1; } }
-  form.sheet { display: grid; gap: 10px; }
-  div.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
-  .plate-in { font-family: var(--display); font-size: 20px; letter-spacing: .06em; text-transform: uppercase; }
-  .info { font-size: 13px; padding: 6px 10px; border-radius: 8px; background: var(--panel-2); }
-  .info.warn { color: var(--warn); } .info.ok { color: var(--ok); }
-  .info button { margin: 4px 6px 0 0; padding: 4px 10px; font-size: 13px; }
-  .complaints { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-  .complaints li { display: flex; align-items: center; gap: 8px; background: var(--panel-2); border-radius: 10px; padding: 6px 6px 6px 12px; }
+  #newjob { padding: 0; gap: 0; }
+  @media (min-width: 900px) { #newjob { flex: 1.4; } #today { flex: 1; } }
+  .voice { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); }
+  .voice .agent-panel { background: transparent; }
+  .voice .chat { max-height: 118px; min-height: 64px; padding-top: 0; }
+  .voice .hint { font-size: 14px; padding: 4px 8px; margin: 0; }
+  .voice .composer { border-top: 0; background: transparent; padding-top: 4px; }
+  .formwrap { padding: 12px; display: grid; gap: 12px; }
+  form.sheet { display: grid; gap: 14px; }
+  .plate-in { font-size: 22px !important; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+  .info { font-size: 14px; padding: 10px 12px; border-radius: 12px; background: var(--panel-2); }
+  .info.warn { background: var(--warn-soft); color: var(--warn); } .info.ok { background: var(--ok-soft); color: var(--ok); }
+  .info button { margin: 6px 6px 0 0; }
+  .complaints { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .complaints li { display: flex; align-items: center; gap: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 4px 4px 4px 14px; color: var(--text); font-weight: 500; }
   .complaints li span { flex: 1; }
-  .complaints li button { padding: 2px 10px; }
   .add-row { display: flex; gap: 8px; }
   .add-row input { flex: 1; min-width: 0; }
+  .add-row button { flex-shrink: 0; }
   .photos { display: flex; gap: 8px; flex-wrap: wrap; }
-  .photos .ph { position: relative; width: 84px; height: 84px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
+  .photos .ph { position: relative; width: 88px; height: 88px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
   .photos .ph img { width: 100%; height: 100%; object-fit: cover; }
-  .photos .ph small { position: absolute; left: 4px; bottom: 4px; font-size: 10px; background: #000a; padding: 1px 5px; border-radius: 5px; }
-  .photos .ph button { position: absolute; top: 2px; right: 2px; padding: 0 6px; font-size: 12px; background: #000a; }
-  .cam { display: flex; gap: 8px; flex-wrap: wrap; }
+  .photos .ph small { position: absolute; left: 4px; bottom: 4px; font-size: 10px; background: #000a; color: #fff; padding: 1px 5px; border-radius: 5px; }
+  .photos .ph button { position: absolute; top: 3px; right: 3px; min-height: 28px; width: 28px; padding: 0; font-size: 12px; background: #000a; color: #fff; border: 0; border-radius: 50%; }
+  .cam { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .cam label { cursor: pointer; }
   .cam input { display: none; }
-  .cam span { display: inline-block; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); }
-  .err { color: var(--bad); margin: 0; min-height: 1.2em; }
-  .submit { padding: 14px; font-size: 17px; }
-  .done-card { display: grid; gap: 10px; justify-items: start; border-left: 4px solid var(--ok); }
-  .done-card .qr { background: #fff; padding: 10px; border-radius: 10px; }
+  .cam span { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 52px; border-radius: 12px; border: 1px dashed var(--muted); background: var(--panel); color: var(--text); font-weight: 600; }
+  details.more summary { cursor: pointer; font-weight: 700; color: var(--info); min-height: 44px; display: flex; align-items: center; }
+  .err { color: var(--bad); margin: 0; font-weight: 600; }
+  .createbar { position: sticky; bottom: 0; padding: 10px 12px calc(10px + var(--safe-b)); background: var(--panel); border-top: 1px solid var(--line); z-index: 5; }
+  .createbar button { width: 100%; min-height: 54px; font-size: 18px; }
+  .done-card { display: grid; gap: 10px; justify-items: center; text-align: center; margin: 12px; }
+  .done-card .qr { background: #fff; padding: 10px; border-radius: 12px; line-height: 0; }
   .done-card code { font-size: 12px; }
-  .today { display: grid; gap: 8px; }
-  .today .row { display: grid; gap: 4px; padding: 10px; border-radius: 10px; background: var(--panel-2); }
+  .today { display: grid; gap: 10px; }
+  .today .row { display: grid; gap: 6px; padding: 14px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); }
   .today .top { display: flex; justify-content: space-between; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .today .p { font-family: var(--display); letter-spacing: .04em; }
-  .today .pay { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .today .p { font-size: 18px; font-weight: 800; letter-spacing: .04em; }
+  .today .pay { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .today .paylabel { display: flex; justify-content: space-between; font-weight: 700; }
+  h3.sec { margin: 4px 0 0; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 </style>
 </head>
-<body>
+<body class="shell">
 <header id="topbar"></header>
-<main class="rec">
-  <section class="card" id="formCard">
-    <h2>New job sheet</h2>
-    <form class="sheet" id="sheet" autocomplete="off" novalidate>
-      <label class="field" data-f="number">Registration number <input name="number" class="plate-in" placeholder="TN 45 AB 1234" autocapitalize="characters"></label>
-      <div id="lookup" hidden></div>
-      <div class="grid2">
-        <label class="field" data-f="model">Model <input name="model" list="models" placeholder="FZ-S FI"></label>
-        <label class="field" data-f="owner">Customer name <input name="owner" placeholder="Ravi Kumar"></label>
-        <label class="field" data-f="phone">Phone <input name="phone" inputmode="tel" placeholder="98765 43210"></label>
-        <label class="field" data-f="lang">Customer language
-          <select name="lang"><option value="ta">Tamil</option><option value="en">English</option><option value="hi">Hindi</option></select></label>
-        <label class="field" data-f="odometer">Odometer (km) <input name="odometer" inputmode="numeric" placeholder="15200"></label>
-        <label class="field" data-f="fuel">Fuel
-          <select name="fuel"><option value="">—</option><option>empty</option><option>reserve</option><option>quarter</option><option>half</option><option>three-quarter</option><option>full</option></select></label>
-        <label class="field" data-f="promisedAt">Promised delivery <input name="promisedAt" placeholder="Today 6 pm"></label>
-        <label class="field" data-f="estimate">Estimate told (₹) <input name="estimate" inputmode="numeric" placeholder="1500"></label>
+<main>
+  <section id="newjob" class="pane">
+    <div class="voice"><div id="panel"></div></div>
+    <div class="card done-card" id="doneCard" hidden></div>
+    <div id="formCard">
+      <div class="formwrap">
+        <form class="sheet" id="sheet" autocomplete="off" novalidate>
+          <label class="field" data-f="number">Bike number <input name="number" class="plate-in" placeholder="TN 45 AB 1234" autocapitalize="characters"></label>
+          <div id="lookup" hidden></div>
+          <label class="field" data-f="owner">Customer name <input name="owner" placeholder="Ravi Kumar" autocapitalize="words"></label>
+          <label class="field" data-f="phone">Phone <input name="phone" type="tel" inputmode="tel" placeholder="98765 43210"></label>
+          <div class="field" data-f="complaints"><span>Complaints / service needed</span>
+            <ul class="complaints" id="complaints"></ul>
+            <div class="add-row"><input id="newComplaint" placeholder="e.g. Front brake noise"><button type="button" id="addComplaint">+ Add</button></div>
+          </div>
+          <div class="grid2">
+            <label class="field" data-f="model">Model <input name="model" list="models" placeholder="FZ-S FI"></label>
+            <label class="field" data-f="lang">Customer language
+              <select name="lang"><option value="ta">Tamil</option><option value="en">English</option><option value="hi">Hindi</option></select></label>
+          </div>
+          <div class="field"><span>Photos</span>
+            <div class="cam">
+              <label><input type="file" accept="image/*" capture="environment" multiple data-kind="intake"><span>📷 Bike</span></label>
+              <label><input type="file" accept="image/*" capture="environment" multiple data-kind="damage"><span>📷 Damage</span></label>
+            </div>
+            <div class="photos" id="photos"></div>
+          </div>
+          <details class="more" id="more"><summary>More details (km, fuel, delivery time, estimate)</summary>
+            <div class="grid2" style="margin-top:8px">
+              <label class="field" data-f="odometer">Odometer (km) <input name="odometer" inputmode="numeric" placeholder="15200"></label>
+              <label class="field" data-f="fuel">Fuel
+                <select name="fuel"><option value="">—</option><option>empty</option><option>reserve</option><option>quarter</option><option>half</option><option>three-quarter</option><option>full</option></select></label>
+              <label class="field" data-f="promisedAt">Promised delivery <input name="promisedAt" placeholder="Today 6 pm"></label>
+              <label class="field" data-f="estimate">Estimate told (₹) <input name="estimate" inputmode="numeric" placeholder="1500"></label>
+            </div>
+          </details>
+          <p class="err" id="err" role="alert"></p>
+        </form>
       </div>
-      <div class="field" data-f="complaints"><span>Complaints / service requested</span>
-        <ul class="complaints" id="complaints"></ul>
-        <div class="add-row"><input id="newComplaint" placeholder="e.g. Front brake noise"><button type="button" id="addComplaint">+ Add</button></div>
-      </div>
-      <div class="field"><span>Photos</span>
-        <div class="cam">
-          <label><input type="file" accept="image/*" capture="environment" multiple data-kind="intake"><span>📷 Bike photos</span></label>
-          <label><input type="file" accept="image/*" capture="environment" multiple data-kind="damage"><span>📷 Damage / scratches</span></label>
-        </div>
-        <div class="photos" id="photos"></div>
-      </div>
-      <p class="err" id="err" role="alert"></p>
-      <button class="primary submit" id="submit">Create job sheet</button>
-    </form>
+      <div class="createbar"><button class="primary" id="submit" form="sheet">Create job sheet</button></div>
+    </div>
   </section>
-  <section class="card done-card" id="doneCard" hidden></section>
-  <section id="panel"></section>
-  <section class="card">
-    <h3>Today's bikes</h3>
-    <div class="today" id="today"></div>
+  <section id="today" class="pane" hidden>
+    <h3 class="sec">Today's bikes</h3>
+    <div class="today" id="todayList"></div>
   </section>
   <datalist id="models"></datalist>
 </main>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<nav class="tabs" id="tabs">
+  <button data-tab="newjob" class="on"><span class="ic">🧾</span>New job</button>
+  <button data-tab="today"><span class="ic">🏍</span>Today<span id="payBadge" class="badge-n" hidden></span></button>
+</nav>
 <script type="module">
-  import { topbar, api, connect, $, esc, rupees, toast, statusPill, ago } from '/js/app.js';
+  import { topbar, api, connect, $, esc, rupees, toast, statusPill, ago, drawQr } from '/js/app.js';
   import { createAgentPanel } from '/js/agent-ui.js';
 
   const form = $('sheet');
@@ -107,7 +120,7 @@
     onmessage: (msg) => {
       panel.handle(msg);
       if (msg.type === 'form') { usedVoice = true; fill(msg.fields); }
-      else if (msg.type === 'board') { board = msg.board; renderToday(); $('models').innerHTML = board.models.map((m) => `<option value="${esc(m)}">`).join(''); }
+      else if (msg.type === 'board') { board = msg.board; renderToday(); if (!$('models').childElementCount) $('models').innerHTML = board.models.map((m) => `<option value="${esc(m)}">`).join(''); }
       else if (msg.type === 'notify') tb.notify(msg.item);
     },
     onaudio: (b) => panel.onAudio(b),
@@ -115,7 +128,7 @@
   const panel = createAgentPanel($('panel'), conn, {
     placeholder: 'Or type what the customer said…',
     readbackButtons: false,
-    hint: 'Tap 🎤 and say the bike number, customer details and complaints. The form fills itself; check it and tap Create job sheet.',
+    hint: 'Tap <b>🎤</b> and say the bike number, customer name, phone and complaints. The form below fills itself.',
   });
 
   // ---------- form ----------
@@ -129,6 +142,7 @@
     for (const [k, v] of Object.entries(fields)) {
       if (k === 'complaints') { complaints = [...new Set(v.map((c) => String(c).trim()).filter(Boolean))]; renderComplaints(); }
       else if (form.elements[k]) form.elements[k].value = v;
+      if (['odometer', 'fuel', 'promisedAt', 'estimate'].includes(k)) $('more').open = true;
       flash(k);
     }
     if (fields.number) lookup();
@@ -216,15 +230,17 @@
     const url = `${base}/c/${job.token}`;
     $('doneCard').hidden = false;
     $('formCard').hidden = true;
+    $('newjob').scrollTop = 0;
     $('doneCard').innerHTML = `
-      <h2>Job sheet ${esc(job.id)} created ✓</h2>
+      <div style="font-size:44px;line-height:1">✅</div>
+      <h2 style="margin:0">Job sheet ${esc(job.id)} created</h2>
       <div><b class="num">${esc(job.vehicle.number)}</b> · ${esc(job.vehicle.model)} · ${esc(job.vehicle.owner)}</div>
       <div class="muted">${esc(job.complaints.join(', '))}${photos.length ? ` · ${photos.length} photo(s)` : ''}</div>
-      <p style="margin:0">Customer scans this to follow the service and approve extra work.</p>
+      <p style="margin:0"><b>Show this to the customer.</b><br>They scan it to follow the service and approve extra work.</p>
       <div class="qr" id="qr"></div>
       <code>${esc(url)}</code>
-      <button class="primary" id="again">New job sheet</button>`;
-    new QRCode($('qr'), { text: url, width: 180, height: 180 });
+      <button class="primary" id="again" style="width:100%">+ Next customer</button>`;
+    drawQr($('qr'), url, 200);
     $('again').onclick = reset;
     toast(`${job.vehicle.number} sent to the mechanics`, 'ok');
   };
@@ -239,23 +255,27 @@
     $('submit').disabled = false;
     $('doneCard').hidden = true;
     $('formCard').hidden = false;
-    form.elements.number.focus();
+    $('newjob').scrollTop = 0;
   }
 
   // ---------- today's bikes + payment at the counter ----------
   function renderToday() {
     const start = new Date(); start.setHours(0, 0, 0, 0);
-    const jobs = board.jobs.filter((j) => j.createdAt >= start.getTime() - 864e5 || j.status !== 'closed').sort((a, b) => b.createdAt - a.createdAt);
-    $('today').innerHTML = jobs.length ? jobs.map((j) => `
+    const jobs = board.jobs.filter((j) => j.createdAt >= start.getTime() || j.status !== 'closed').sort((a, b) => b.createdAt - a.createdAt);
+    const toPay = jobs.filter((j) => ['customer_notified', 'customer_confirmed'].includes(j.status));
+    $('payBadge').hidden = !toPay.length;
+    $('payBadge').textContent = toPay.length;
+    $('todayList').innerHTML = jobs.length ? jobs.map((j) => `
       <div class="row">
-        <div class="top"><span><span class="p">${esc(j.vehicle.number)}</span> <span class="muted">${esc(j.vehicle.model)} · ${esc(j.vehicle.owner)}</span></span>${statusPill(j)}</div>
-        <div class="muted" style="font-size:13px">${esc(j.complaints.join(', '))} · by ${esc(j.createdByName)} · ${ago(j.createdAt)}</div>
-        ${['customer_notified', 'customer_confirmed'].includes(j.status) ? `<div class="pay"><b class="num">${rupees(j.bill.total)}</b> <span class="muted">Paid by:</span>
-          ${['cash', 'upi', 'card'].map((m) => `<button type="button" data-pay="${m}" data-job="${esc(j.id)}">${m.toUpperCase()}</button>`).join('')}</div>` : ''}
-        ${j.status === 'closed' && j.payment ? `<div class="muted" style="font-size:13px">Paid ${rupees(j.payment.amount)} by ${esc(j.payment.mode.toUpperCase())}</div>` : ''}
-      </div>`).join('') : '<p class="muted">No bikes yet today.</p>';
+        <div class="top"><span class="p">${esc(j.vehicle.number)}</span>${statusPill(j)}</div>
+        <div class="muted" style="font-size:14px">${esc(j.vehicle.model)} · ${esc(j.vehicle.owner)} · ${ago(j.createdAt)}</div>
+        <div style="font-size:14px">${esc(j.complaints.join(', '))}</div>
+        ${['customer_notified', 'customer_confirmed'].includes(j.status) ? `<div class="paylabel"><span>To collect</span><span class="num">${rupees(j.bill.total)}</span></div><div class="pay">
+          ${['cash', 'upi', 'card'].map((m) => `<button type="button" class="${m === 'upi' ? 'primary' : ''}" data-pay="${m}" data-job="${esc(j.id)}">${m.toUpperCase()}</button>`).join('')}</div>` : ''}
+        ${j.status === 'closed' && j.payment ? `<div class="muted" style="font-size:14px">✓ Paid ${rupees(j.payment.amount)} by ${esc(j.payment.mode.toUpperCase())}</div>` : ''}
+      </div>`).join('') : '<p class="muted" style="text-align:center;padding:30px">No bikes yet today.</p>';
   }
-  $('today').onclick = async (e) => {
+  $('todayList').onclick = async (e) => {
     const b = e.target.closest('button[data-pay]');
     if (!b) return;
     if (!confirm(`Record ${b.dataset.pay.toUpperCase()} payment and close ${b.dataset.job}?`)) return;
@@ -263,6 +283,13 @@
     toast(r.ok ? 'Payment recorded, job closed' : r.error, r.ok ? 'ok' : 'bad');
   };
   renderComplaints();
+  // ---------- tabs ----------
+  $('tabs').onclick = (e) => {
+    const b = e.target.closest('button[data-tab]');
+    if (!b) return;
+    for (const x of $('tabs').querySelectorAll('button')) x.classList.toggle('on', x === b);
+    for (const id of ['newjob', 'today']) $(id).hidden = id !== b.dataset.tab;
+  };
 </script>
 </body>
 </html>

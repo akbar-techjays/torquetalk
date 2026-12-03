@@ -1,46 +1,59 @@
-// The agent chat panel shared by reception and mechanic screens: voice (hands-free or hold-to-talk), typed chat,
-// the conversation, tool chips and the read-back bar with Sari / Illa buttons.
+// The agent conversation shared by reception and mechanic screens: big mic button, typed chat, the conversation,
+// action chips, and the read-back card with large Sari / Illa buttons. Voice options live in a settings sheet.
 import { createVoice } from './voice.js';
 import { esc } from './app.js';
 
 const TOOL_LABEL = {
-  set_active_bike: 'Bike', get_job_sheet: 'Job sheet', check_stock: 'Stock', propose_update: 'Read-back',
-  confirm_update: 'Saved', cancel_update: 'Cancelled', undo_last: 'Undo', lookup_vehicle: 'Vehicle', fill_job_fields: 'Form',
+  set_active_bike: '🏍', get_job_sheet: '📋', check_stock: '📦', propose_update: '❓', confirm_update: '✓ Saved',
+  cancel_update: '✗ Cancelled', undo_last: '↩ Undone', lookup_vehicle: '🔎', fill_job_fields: '✎ Filled',
 };
+const SETTINGS_KEY = 'tt-voice-settings';
+const loadSettings = () => { try { return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch { return {}; } };
+const saveSettings = (s) => { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)); } catch { /* private mode */ } };
 
-export function createAgentPanel(root, conn, { placeholder = 'Type a message…', readbackButtons = true, hint = '', recordButton = false } = {}) {
-  root.classList.add('agent');
+export function createAgentPanel(root, conn, { placeholder = 'Type a message…', readbackButtons = true, hint = '', recordButton = false, onPending } = {}) {
+  const settings = { ptt: false, speakerOff: false, ...loadSettings() };
+  root.classList.add('agent-panel');
   root.innerHTML = `
-    <div class="agent-head">
-      <span id="agState" class="pill"><span class="dot"></span>Agent off</span>
-      <span id="agLat" class="muted num" title="Time from end of your speech to the agent's first sound"></span>
-      <label class="switch"><input id="agPtt" type="checkbox"> Hold to talk</label>
-      <label class="switch"><input id="agMute" type="checkbox"> Speaker off</label>
-      ${recordButton ? '<button id="agRec" class="ghost" type="button" title="Save this mic audio to recordings/ for the voice test set">⏺ Rec</button>' : ''}
+    <div class="agent-status">
+      <span id="agState" class="pill"><span class="dot"></span>Tap 🎤 to talk</span>
+      <span style="display:flex;align-items:center;gap:6px">
+        <span id="agLat" class="muted num"></span>
+        <button id="agOpts" class="ghost sm" type="button" aria-label="Voice settings">⚙︎</button>
+      </span>
     </div>
-    <div id="agLog" class="chat" aria-live="polite">${hint ? `<p class="muted hint">${esc(hint)}</p>` : ''}</div>
+    <div id="agLog" class="chat" aria-live="polite">${hint ? `<p class="hint">${hint}</p>` : ''}</div>
     <div id="agPending" class="readback" hidden>
-      <div><small class="muted">Check and answer</small><div id="agPendingText"></div></div>
-      ${readbackButtons ? '<div class="rb-btns"><button id="agYes" class="ok">✓ Sari</button><button id="agNo" class="bad">✗ Illa</button></div>' : ''}
+      <div class="q">Is this right?</div>
+      <div id="agPendingText" class="t"></div>
+      ${readbackButtons ? '<div class="rb-btns"><button id="agNo" class="bad" type="button">✗ Illa</button><button id="agYes" class="ok" type="button">✓ Sari</button></div>' : ''}
     </div>
-    <div class="agent-input">
-      <button id="agMic" class="mic" aria-label="Start talking"><span class="ring"></span>🎤</button>
-      <form id="agForm"><input id="agText" autocomplete="off" placeholder="${esc(placeholder)}"><button class="primary">Send</button></form>
+    <div class="composer">
+      <button id="agMic" class="mic" type="button" aria-label="Start talking"><span class="ring"></span>🎤</button>
+      <form id="agForm"><input id="agText" autocomplete="off" enterkeyhint="send" placeholder="${esc(placeholder)}"><button class="primary" aria-label="Send">➤</button></form>
     </div>`;
   const q = (id) => root.querySelector(`#${id}`);
   const log = q('agLog');
-  let muted = false;
   let lastBubble = null;
+  let recording = false;
+  let levelFrame = 0;
+  let level = 0;
 
   const voice = createVoice(conn, {
     onState: (s) => {
-      if (s.error) { setState('bad', s.error); return; }
+      if (s.error) { setState('bad', s.error); q('agMic').classList.remove('on'); return; }
       q('agMic').classList.toggle('on', !!s.on);
-      if (!s.on) setState('', 'Agent off');
+      q('agMic').setAttribute('aria-label', s.on ? 'Stop talking' : 'Start talking');
+      if (!s.on) setState('', 'Tap 🎤 to talk');
     },
-    onLevel: (lvl) => q('agMic').style.setProperty('--lvl', Math.min(1, lvl * 6).toFixed(2)),
-    onLatency: (ms) => { q('agLat').textContent = `${(ms / 1000).toFixed(1)} s`; },
+    // Mic level arrives every 40 ms; paint it at most once per frame.
+    onLevel: (d) => {
+      level = Math.min(1, (d?.rms || 0) * 8);
+      if (!levelFrame) levelFrame = requestAnimationFrame(() => { levelFrame = 0; q('agMic').style.setProperty('--lvl', level.toFixed(2)); });
+    },
+    onLatency: (ms) => { q('agLat').textContent = `⚡ ${(ms / 1000).toFixed(1)} s`; },
   });
+  voice.setMode(settings.ptt ? 'ptt' : 'handsfree');
 
   function setState(kind, text) {
     const el = q('agState');
@@ -48,16 +61,17 @@ export function createAgentPanel(root, conn, { placeholder = 'Type a message…'
     el.innerHTML = `<span class="dot"></span>${esc(text)}`;
   }
   const scroll = () => { log.scrollTop = log.scrollHeight; };
+  const clearHint = () => log.querySelector('.hint')?.remove();
 
   function bubble(who, text, { append = false } = {}) {
+    clearHint();
     if (append && lastBubble?.dataset.who === who) {
-      lastBubble.querySelector('.txt').textContent += text;
+      lastBubble.textContent += text;
     } else {
       const b = document.createElement('div');
       b.className = `msg ${who}`;
       b.dataset.who = who;
-      b.innerHTML = '<span class="txt"></span>';
-      b.querySelector('.txt').textContent = text;
+      b.textContent = text;
       log.append(b);
       lastBubble = b;
     }
@@ -65,15 +79,18 @@ export function createAgentPanel(root, conn, { placeholder = 'Type a message…'
   }
 
   function chip(t) {
+    if (t.name === 'get_job_sheet' || t.name === 'check_stock' || (t.name === 'propose_update' && t.ok)) return; // the read-back card shows proposals
+    clearHint();
     const c = document.createElement('div');
     c.className = `chip ${t.ok ? 'ok' : 'bad'}`;
-    c.innerHTML = `<b>${esc(TOOL_LABEL[t.name] || t.name)}</b> ${esc(t.summary || (t.ok ? '' : t.code || 'blocked'))}`;
+    c.innerHTML = `<b>${esc(t.ok ? (TOOL_LABEL[t.name] || '•') : '⚠')}</b>${esc(t.summary || (t.ok ? '' : t.code || 'blocked'))}`;
     log.append(c);
     lastBubble = null;
     scroll();
   }
 
   function event(text) {
+    clearHint();
     const e = document.createElement('div');
     e.className = 'chip event';
     e.textContent = text;
@@ -88,41 +105,64 @@ export function createAgentPanel(root, conn, { placeholder = 'Type a message…'
     else if (item.type === 'event') event(item.text);
   }
 
-  q('agMic').onclick = async () => {
+  // Tap to start / stop. With "hold to talk", hold the button while speaking.
+  q('agMic').addEventListener('click', async () => {
+    if (settings.ptt && voice.on) return;
     if (voice.on) { voice.stop(); return; }
     setState('info', 'Connecting…');
-    voice.setMode(q('agPtt').checked ? 'ptt' : 'handsfree');
     await voice.start();
-  };
-  // Hold-to-talk: press and hold the mic button while speaking.
-  const down = (e) => { if (q('agPtt').checked && voice.on) { e.preventDefault(); voice.pttDown(); q('agMic').classList.add('held'); } };
-  const up = () => { if (q('agPtt').checked && voice.on) { voice.pttUp(); q('agMic').classList.remove('held'); } };
+  });
+  const down = (e) => { if (settings.ptt && voice.on) { e.preventDefault(); voice.pttDown(); q('agMic').classList.add('held'); setState('ok', 'Listening… release to send'); } };
+  const up = () => { if (settings.ptt && voice.on && q('agMic').classList.contains('held')) { voice.pttUp(); q('agMic').classList.remove('held'); setState('ok', 'Hold 🎤 to talk'); } };
   q('agMic').addEventListener('pointerdown', down);
   q('agMic').addEventListener('pointerup', up);
-  q('agMic').addEventListener('pointerleave', up);
-  q('agPtt').onchange = () => voice.setMode(q('agPtt').checked ? 'ptt' : 'handsfree');
-  q('agMute').onchange = () => { muted = q('agMute').checked; if (muted) voice.onInterrupted(); };
+  q('agMic').addEventListener('pointercancel', up);
+  q('agMic').addEventListener('contextmenu', (e) => e.preventDefault());
+
+  // Settings sheet: hold-to-talk, speaker off, stop agent, recording.
+  q('agOpts').onclick = () => {
+    const bg = document.createElement('div');
+    bg.className = 'bsheet-bg';
+    bg.innerHTML = `<div class="bsheet" role="dialog" aria-label="Voice settings">
+      <h3>Voice settings</h3>
+      <label><span>Hold to talk<small>For a very noisy bay: hold 🎤 while speaking</small></span><input type="checkbox" id="sPtt" ${settings.ptt ? 'checked' : ''}></label>
+      <label><span>Speaker off<small>Read the replies instead of hearing them</small></span><input type="checkbox" id="sMute" ${settings.speakerOff ? 'checked' : ''}></label>
+      ${recordButton ? `<button type="button" id="sRec" class="${recording ? 'bad' : ''}">${recording ? '⏹ Stop recording' : '⏺ Record voice test'}</button>` : ''}
+      <button type="button" class="primary" id="sDone">Done</button>
+    </div>`;
+    document.body.append(bg);
+    const close = () => bg.remove();
+    bg.onclick = (e) => { if (e.target === bg) close(); };
+    bg.querySelector('#sDone').onclick = close;
+    bg.querySelector('#sPtt').onchange = (e) => { settings.ptt = e.target.checked; voice.setMode(settings.ptt ? 'ptt' : 'handsfree'); saveSettings(settings); if (voice.on) setState('ok', settings.ptt ? 'Hold 🎤 to talk' : 'Listening'); };
+    bg.querySelector('#sMute').onchange = (e) => { settings.speakerOff = e.target.checked; if (settings.speakerOff) voice.onInterrupted(); saveSettings(settings); };
+    bg.querySelector('#sRec')?.addEventListener('click', () => {
+      const label = recording ? '' : (prompt('Label for this recording (e.g. job3-mani):', 'take') || 'take');
+      conn.send({ type: 'record', on: !recording, label });
+      close();
+    });
+  };
 
   const sendText = (text) => {
     if (!text.trim()) return;
     conn.send({ type: 'text', text });
-    setState('info', voice.on ? 'Listening' : 'Agent (text)');
+    if (!voice.on) setState('info', 'Thinking…');
   };
   q('agForm').onsubmit = (e) => { e.preventDefault(); sendText(q('agText').value); q('agText').value = ''; };
-  q('agYes')?.addEventListener('click', () => sendText('sari'));
-  let recording = false;
-  q('agRec')?.addEventListener('click', () => {
-    const label = recording ? '' : (prompt('Label for this recording (e.g. job3-tanglish-mani):', 'take') || 'take');
-    conn.send({ type: 'record', on: !recording, label });
-  });
-  q('agNo')?.addEventListener('click', () => sendText('illa'));
+  q('agYes')?.addEventListener('click', () => { sendText('sari'); q('agPending').hidden = true; });
+  q('agNo')?.addEventListener('click', () => { sendText('illa'); q('agPending').hidden = true; });
+
+  // Connect the agent as soon as the screen is open, so the first tap on the mic doesn't wait for it.
+  const warm = () => conn.send({ type: 'warm' });
+  setTimeout(warm, 300);
 
   return {
     voice,
-    onAudio(buf) { if (!muted) voice.onAudio(buf); },
+    onAudio(buf) { if (!settings.speakerOff) voice.onAudio(buf); },
     /** Feed every WebSocket JSON message here. */
     handle(msg) {
       switch (msg.type) {
+        case 'hello': setTimeout(warm, 100); break;
         case 'chat':
           log.querySelectorAll('.msg,.chip').forEach((n) => n.remove());
           lastBubble = null;
@@ -133,19 +173,21 @@ export function createAgentPanel(root, conn, { placeholder = 'Type a message…'
         case 'interrupted': voice.onInterrupted(); break;
         case 'live': {
           const st = msg.status?.state;
-          if (st === 'error') setState('bad', `Agent error: ${msg.status.error || ''}`.slice(0, 80));
+          if (st === 'error') setState('bad', `Agent error – tap 🎤 again`);
           else if (st === 'reconnecting') setState('warn', 'Reconnecting…');
-          else if (msg.open) setState('ok', voice.on ? (q('agPtt').checked ? 'Hold mic to talk' : 'Listening') : 'Agent ready (text)');
-          else if (!voice.on) setState('', 'Agent off');
+          else if (msg.open) setState('ok', voice.on ? (settings.ptt ? 'Hold 🎤 to talk' : 'Listening') : 'Ready');
+          else if (!voice.on) setState('', 'Tap 🎤 to talk');
           break;
         }
-        case 'recording':
-          recording = msg.on;
-          if (q('agRec')) { q('agRec').textContent = recording ? '⏹ Stop rec' : '⏺ Rec'; q('agRec').classList.toggle('bad', recording); }
-          break;
         case 'pending':
           q('agPending').hidden = !msg.pending;
           q('agPendingText').textContent = msg.pending?.readback || '';
+          onPending?.(msg.pending);
+          if (msg.pending) scroll();
+          break;
+        case 'recording':
+          recording = msg.on;
+          setState(recording ? 'bad' : 'ok', recording ? '⏺ Recording' : 'Recording saved');
           break;
       }
     },

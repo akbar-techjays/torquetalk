@@ -1,5 +1,5 @@
 // Manager screen: queue of jobs by stage, and the review of one job sheet (approve, return, send to customer, payment).
-import { topbar, api, connect, $, esc, rupees, toast, statusPill, ago, time } from '/js/app.js';
+import { topbar, api, connect, $, esc, rupees, toast, statusPill, ago, time, drawQr as qrInto } from '/js/app.js';
 
 let board = null;
 let openId = new URLSearchParams(location.search).get('job');
@@ -51,10 +51,22 @@ async function openJob(id, { quiet = false } = {}) {
   const r = await api(`/api/jobs/${encodeURIComponent(id)}`);
   if (!r.ok) { if (!quiet) toast(r.error || 'Could not load job', 'bad'); return; }
   openData = r;
+  document.body.classList.add('detail');
   renderQueue();
   renderReview();
-  if (!quiet && window.innerWidth < 1000) $('review').scrollIntoView({ behavior: 'smooth' });
+  if (!quiet) window.scrollTo(0, 0);
 }
+
+/** Phones: back from the review to the list. */
+function closeJob() {
+  document.body.classList.remove('detail');
+  openId = null;
+  openData = null;
+  history.replaceState(null, '', location.pathname);
+  renderQueue();
+  window.scrollTo(0, 0);
+}
+window.addEventListener('popstate', closeJob);
 
 const editable = (j) => ['manager_review', 'approved'].includes(j.status);
 
@@ -70,6 +82,7 @@ function renderReview() {
     : a.status === 'not_needed' ? `<span class="st-nn">Not needed</span>` : `<span class="st-pending">PENDING</span>`;
 
   $('review').innerHTML = `
+    <button class="back ghost" id="backBtn" type="button">‹ All bikes</button>
     <div class="card">
       <div class="jhead">
         <div><h2>${esc(v.number)}</h2><div class="muted">${esc(v.model)} · ${esc(v.owner)} · <a href="tel:${esc(v.phone)}">${esc(v.phone)}</a> · Job ${esc(j.id)}</div></div>
@@ -212,8 +225,7 @@ async function drawQr(j) {
   const url = `${linkBase}/c/${j.token}`;
   const box = $('qr');
   if (!box) return;
-  box.innerHTML = '';
-  if (window.QRCode) new window.QRCode(box, { text: url, width: 160, height: 160 });
+  qrInto(box, url, 160);
   $('qrUrl').textContent = url;
 }
 
@@ -227,6 +239,7 @@ async function act(path, body, okText) {
 }
 
 $('review').addEventListener('click', async (e) => {
+  if (e.target.closest('#backBtn')) { closeJob(); return; }
   const t = e.target.closest('button, img[data-photo]');
   if (!t || !openData) return;
   const id = openData.job.id;

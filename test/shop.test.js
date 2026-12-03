@@ -166,6 +166,10 @@ test('extra work asks the customer first; applied when the customer approves on 
   assert.equal(job.activities.length, 4);
   assert.equal(job.activities.at(-1).source, 'found');
   assert.equal(s.state.parts.find((p) => p.sku === 'CHAIN-KIT').stock, 2);
+  // "Chain kit maathiten" afterwards points to finishing the work, not a second kit.
+  const again = s.propose(ctx, { kind: 'add_part', part: 'chain kit' });
+  assert.equal(again.code, 'PART_ALREADY_ON_JOB');
+  assert.match(again.say, /activity_done for "Chain kit change"/);
   assert.equal(events[0].employeeId, 'M01');
   assert.match(events[0].text, /APPROVED/);
 });
@@ -279,6 +283,10 @@ test('agent only exposes tools for its role', () => {
   const r2 = new Agent(s, emp(s, 'R01'), { onForm: (f) => { filled = f; } });
   r2.run('fill_job_fields', { owner: 'Ravi', complaints: ['General service'], phone: '' });
   assert.deepEqual(filled, { owner: 'Ravi', complaints: ['General service'] });
+  // A looked-up plate re-typed with digits missing is corrected to the confirmed one.
+  r2.run('lookup_vehicle', { number: 'TN45AB1234', vehicle_id: 'V1' });
+  r2.run('fill_job_fields', { number: 'TN45AB34' });
+  assert.equal(filled.number, 'TN45AB1234');
 });
 
 test('spoken yes/no detection', () => {
@@ -304,4 +312,47 @@ test('after "AB or AV?", the mechanic\'s answer picks the bike even if the model
   say(c2, 'R15 wala');
   assert.equal(s.setActiveBike(c2, '1234').ok, false); // V2 has no open job, but it was picked
   assert.equal(s.setActiveBike(c2, '1234').status, 'ambiguous');
+});
+
+test('a stock part flagged as extra work becomes extra work on the checklist after customer approval', () => {
+  const s = fresh();
+  const job = intake(s);
+  const ctx = mech(s);
+  workOn(s, ctx);
+  assert.equal(update(s, ctx, { kind: 'add_part', part: 'chain kit', extra_work: true }).status, 'waiting_customer');
+  s.customerConsent(job.token, s.state.approvals.at(-1).id, true);
+  const a = job.activities.at(-1);
+  assert.equal(a.source, 'found');
+  assert.equal(a.labourCode, 'CHAIN-CHANGE');
+  assert.equal(update(s, ctx, { kind: 'activity_done', activity: 'chain kit change' }).status, 'done');
+});
+
+const tick = () => new Promise((r) => setTimeout(r, 3));
+
+test('a bare "AB" answer to the twin-plate question sets the bike without a tool call', async () => {
+  const shop = fresh();
+  const job = intake(shop);
+  const agent = new Agent(shop, emp(shop, 'M01'));
+  agent.noteUserInput('TN 45 AB 1234 paakaporen');
+  assert.equal(agent.run('set_active_bike', { query: 'AB 1234' }).status, 'ambiguous');
+  await tick();
+  const ev = agent.noteUserInput('AB');
+  assert.match(ev, /TN45AB1234/);
+  assert.equal(shop.activeJob(agent.ctx).id, job.id);
+  // The model asking set_active_bike again with the ambiguous text keeps the picked bike.
+  assert.equal(agent.run('set_active_bike', { query: 'AB 1234' }).active_bike, 'TN45AB1234');
+});
+
+test('"maathanum" (needs changing) makes a stock part extra work; "rear brake" never matches "Front brake noise"', () => {
+  const shop = fresh();
+  const job = intake(shop);
+  const agent = new Agent(shop, emp(shop, 'M01'));
+  assert.equal(agent.run('set_active_bike', { vehicle_id: 'V1' }).ok, true);
+  agent.noteUserInput('chain romba loose, chain kit maathanum');
+  const p = agent.run('propose_update', { kind: 'add_part', part: 'chain kit' });
+  assert.ok(p.ok, p.say);
+  assert.match(p.readback, /approval/i);
+  agent.noteUserInput('rear brake check panniten');
+  assert.equal(agent.run('propose_update', { kind: 'activity_done', activity: 'rear brake check' }).code, 'NOT_IN_JOB');
+  assert.equal(job.activities.length, 3);
 });

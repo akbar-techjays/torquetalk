@@ -12,10 +12,12 @@ Built for Theme 2 (voice-driven agentic workflow automation) of Build with Googl
 ## Run it
 
 ```bash
-npm install
 cp .env.example .env        # put GEMINI_API_KEY in it (or export it in your shell)
-npm start                   # http://localhost:8080 → /login
+npm start                   # installs packages if needed, renews the phone certificate, starts the server
 ```
+
+On a Mac you can instead double-click **`TorqueTalk.command`**. Either way it prints the laptop and phone links.
+`npm start` turns on the one-tap demo logins (`DEMO_LOGINS=1`) unless `.env` sets `DEMO_LOGINS=0`; `npm run server` starts the bare server.
 
 Sample staff in `data/seed.json`:
 
@@ -26,7 +28,7 @@ Sample staff in `data/seed.json`:
 | M02 | 3333 | Karthik | mechanic |
 | G01 | 9999 | Rajesh | manager (can open every screen) |
 
-Set `DEMO_LOGINS=1` to show one-tap login buttons for them on `/login` while filming. Change the PINs in `data/seed.json` before real use.
+One-tap login buttons for them appear on `/login` when `DEMO_LOGINS=1` (the `npm start` default). Change the PINs in `data/seed.json` before real use.
 
 | Page | Who | What |
 |---|---|---|

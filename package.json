@@ -3,7 +3,8 @@
   "version": "1.0.0",
   "description": "Voice agent for two-wheeler workshops",
   "scripts": {
-    "start": "node server/index.js",
+    "start": "node scripts/start.js",
+    "server": "node server/index.js",
     "dev": "node --watch server/index.js",
     "test": "node --test test/*.test.js",
     "scenarios": "node scenarios/run.js",

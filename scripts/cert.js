@@ -17,4 +17,4 @@ execFileSync('openssl', [
   '-keyout', path.join(dir, 'key.pem'), '-out', path.join(dir, 'cert.pem'),
   '-subj', '/CN=torquetalk-local', '-addext', `subjectAltName=${san}`,
 ], { stdio: 'ignore' });
-console.log(`certs/ written for ${ips.join(', ') || 'localhost only'}. Restart the server.`);
+console.log(`certs/ written for ${ips.join(', ') || 'localhost only'}. Restart the server if it is running (npm start does this for you).`);

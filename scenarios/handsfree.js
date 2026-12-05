@@ -12,6 +12,8 @@ import { LiveSession } from '../server/live.js';
 
 const MODEL = process.env.GEMINI_LIVE_MODEL || 'gemini-3.8-live';
 const shop = new Shop({ seedPath: fileURLToPath(new URL('../data/seed.json', import.meta.url)) });
+// The seed already has an open job (J101) on TN37CD5678. This scenario opens a fresh job sheet for that bike, so drop the seeded one first.
+shop.state.jobs = shop.state.jobs.filter((j) => j.vehicleId !== 'V3');
 const sessions = new Map();
 const checks = [];
 const check = (name, ok, detail = '') => { checks.push({ name, ok: !!ok }); console.log(`  ${ok ? '✔' : '✘'} ${name}${detail ? ` – ${detail}` : ''}`); };

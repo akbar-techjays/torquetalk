@@ -171,9 +171,11 @@ export class LiveSession extends EventEmitter {
       }
       if (sc.outputTranscription?.text) {
         if (!this.turn) this.startTurn('voice');
-        this.turn.agentText = (this.turn.agentText || '') + sc.outputTranscription.text;
-        if (this.muted()) this.turn.mutedText = (this.turn.mutedText || '') + sc.outputTranscription.text;
-        else this.emit('transcript', { who: 'agent', text: sc.outputTranscription.text });
+        // The model occasionally appends a stray markdown code fence after a read-back; never show or count it.
+        const said = sc.outputTranscription.text.replace(/`{3,}\w*/g, '');
+        this.turn.agentText = (this.turn.agentText || '') + said;
+        if (this.muted()) this.turn.mutedText = (this.turn.mutedText || '') + said;
+        else if (said) this.emit('transcript', { who: 'agent', text: said });
       }
       if (sc.interrupted) this.emit('interrupted');
       for (const part of sc.modelTurn?.parts || []) {

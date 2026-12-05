@@ -317,12 +317,28 @@ export class Agent {
    * the closing tool: returns an EVENT to send, so the end-of-job read-back is never skipped.
    */
   missedAction(tools = []) {
+    const yes = this.missedConfirm(tools);
+    if (yes) return yes;
     const at = this.ctx.endSaidAt;
     if (!at || tools.some((t) => ['finish_work', 'review_form', 'confirm_update', 'cancel_update'].includes(t.name))) { this.ctx.endSaidAt = null; return null; }
     this.ctx.endSaidAt = null;
     if (this.mode === 'capture' && this.shop.activeJob(this.ctx)) return 'The mechanic said they finished this bike. Call finish_work now.';
     if (this.mode === 'quiet') return 'The employee said the details are complete. Call review_form now.';
     return null;
+  }
+
+  /**
+   * The employee clearly said yes to an open read-back but the model made no confirm/cancel call (it sometimes just
+   * speaks and stops): returns an EVENT telling it to call confirm_update. Once per read-back, so it can never loop.
+   */
+  missedConfirm(tools = []) {
+    if (tools.some((t) => ['confirm_update', 'cancel_update'].includes(t.name))) return null;
+    const answered = [...this.ctx.pending.values()].filter((p) => !p.nudged && this.ctx.lastUserInputAt > p.createdAt);
+    const p = answered[answered.length - 1];
+    if (!p) return null;
+    if (yesOrNo(saidSince(this.ctx, p.createdAt)) !== 'yes') return null;
+    p.nudged = true;
+    return `The employee said yes to the read-back. Call confirm_update now with pending_id ${p.id}.`;
   }
 
   vocabulary() {

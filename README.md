@@ -110,14 +110,12 @@ On each phone, open the printed link, tap **Advanced → Proceed** on the certif
 
 **Option B: quick tunnel.** Run `npm run tunnel` (cloudflared), then set `PUBLIC_URL` to the printed address so QR codes use it. Anyone with the link can reach your server and your Gemini key, so stop the tunnel afterwards. Some networks block `trycloudflare.com`.
 
-**Cloud Run:**
+**Cloud Run (public HTTPS link, the phone mic works without certificates):**
 ```bash
-gcloud run deploy torquetalk --source . --region asia-south1 \
-  --allow-unauthenticated --max-instances 1 --min-instances 1 \
-  --session-affinity --timeout 3600 \
-  --set-env-vars GEMINI_LIVE_MODEL=gemini-3.8-live,GEMINI_API_VERSION=v1alpha \
-  --set-secrets GEMINI_API_KEY=gemini-api-key:latest,SESSION_SECRET=tt-session:latest
+gcloud auth login
+scripts/deploy-cloudrun.sh <gcp-project-id>          # region asia-south1 by default
 ```
+The script enables the APIs, puts the Gemini key from `.env` into Secret Manager (never printed), and deploys one instance with quick-login buttons and a daily Gemini spend cap (`DAILY_BUDGET_INR`, default ₹300; set it before running to change it). It prints the link.
 Keep one instance, because data and agent sessions live in that process.
 
 ## Troubleshooting

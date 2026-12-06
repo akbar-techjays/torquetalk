@@ -39,6 +39,7 @@ const HOME = { reception: '/reception', mechanic: '/mechanic', manager: '/manage
 
 // ---------- HTTP ----------
 const app = express();
+app.set('trust proxy', true); // Cloud Run / tunnels: real https and host for cookies and QR links
 app.disable('x-powered-by');
 app.use(express.json({ limit: '100kb' }));
 
@@ -138,8 +139,9 @@ const lanIps = () => Object.values(os.networkInterfaces()).flat()
 const certDir = path.join(root, 'certs');
 const hasCert = fs.existsSync(path.join(certDir, 'key.pem')) && fs.existsSync(path.join(certDir, 'cert.pem'));
 // Base address for QR codes: PUBLIC_URL (tunnel / Cloud Run) wins, else the LAN HTTPS address.
-app.get('/api/links', (_req, res) => {
+app.get('/api/links', (req, res) => {
   const base = process.env.PUBLIC_URL?.replace(/\/$/, '')
+    || (req.secure ? `https://${req.get('host')}` : null) // hosted (Cloud Run): this address works on phones
     || (hasCert && lanIps()[0] ? `https://${lanIps()[0]}:${HTTPS_PORT}` : null);
   res.json({ base });
 });
@@ -211,8 +213,23 @@ function liveStatus(u, extra = {}) {
   sendTo(u, { type: 'live', open: !!u.live?.open, model: MODEL, ...extra });
 }
 
+// Public demo guard: Gemini spend per day (IST) across every agent session. Resetting the demo data does not reset it.
+const DAILY_BUDGET_INR = Number(process.env.DAILY_BUDGET_INR || 0); // 0 = no limit
+const budget = { day: '', spent: 0, seen: new WeakMap() };
+const today = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+function spend(live) {
+  const now = live.summary().costInr || 0;
+  const d = today();
+  if (budget.day !== d) { budget.day = d; budget.spent = 0; }
+  budget.spent += Math.max(0, now - (budget.seen.get(live) ?? 0));
+  budget.seen.set(live, now);
+}
+const overBudget = () => DAILY_BUDGET_INR > 0 && budget.day === today() && budget.spent >= DAILY_BUDGET_INR;
+const BUDGET_MSG = 'Today\'s AI budget for this public demo is used up. The screens and buttons still work; the agent is back tomorrow.';
+
 async function startLive(u, ws) {
   if (ws) u.audioOwner = ws;
+  if (overBudget()) { liveStatus(u, { status: { state: 'error', error: BUDGET_MSG } }); return; }
   if (u.connecting) { await u.connecting.catch(() => {}); liveStatus(u); return; } // the first caller reports the error
   clearTimeout(u.idleTimer);
   if (u.live?.open) { liveStatus(u); return; }
@@ -226,6 +243,8 @@ async function startLive(u, ws) {
   live.on('tool', (t) => { t.summary = toolSummary(t.name, t.result); chatPush(u, { type: 'tool', name: t.name, args: t.args, ok: t.result?.ok !== false, code: t.result?.code, summary: t.summary, ms: t.ms }); });
   activity.track(u.user, live, agentFor(u));
   live.on('turn', (t) => {
+    spend(live);
+    if (overBudget()) { liveStatus(u, { status: { state: 'error', error: BUDGET_MSG } }); setTimeout(() => stopLive(u), 3000); }
     const last = u.chat.at(-1);
     if (last?.type === 'transcript') last.final = true;
     sendTo(u, { type: 'turn', ...t });
@@ -244,6 +263,7 @@ async function startLive(u, ws) {
 }
 
 function stopLive(u) {
+  if (u.live) spend(u.live);
   u.live?.close();
   u.live = null;
   u.audioOwner = null;

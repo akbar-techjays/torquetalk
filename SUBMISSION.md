@@ -4,7 +4,9 @@
 
 **Tagline:** The job-sheet agent for two-wheeler workshops that listens while people work and speaks only when a person has to decide.
 
-**Demo video (≤ 2 min):** _add the YouTube / Drive link here_ · **Code:** this repository · **Run it:** `npm start` (see [README](README.md))
+**Try it:** https://torquetalk-571820525764.asia-south1.run.app/login (one-tap demo logins: front desk, two mechanics, manager; best in Chrome, allow the microphone)
+
+**Demo video (≤ 2 min):** _add the YouTube / Drive link here_ · **Code:** this repository · **Run it locally:** `npm start` (see [README](README.md))
 
 ---
 

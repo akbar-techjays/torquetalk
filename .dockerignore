@@ -7,3 +7,9 @@ test
 .git
 certs
 recordings
+demo
+docs
+*.md
+!README.md
+TorqueTalk.command
+scripts

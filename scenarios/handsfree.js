@@ -70,7 +70,7 @@ const job = () => shop.jobById(jobId);
 async function main() {
   console.log('\n— Front desk (agent listens, says nothing until "job sheet podu")');
   const quiet = [];
-  quiet.push(await line('R01', 'quiet', 'Vanakkam sir, vandi number TN 37 CD 5678, Priya madam vandi thaane? Phone 90000 00003.'));
+  quiet.push(await line('R01', 'quiet', 'Vanakkam sir, peru Arun, vandi MT-15, number TN 38 KL 2468. Phone 98765 43210.'));
   quiet.push(await line('R01', 'quiet', 'General service pannanum, chain noise varudhu nu solraanga. Odometer 12450, saayangaalam 6 manikku venum.'));
   check('front desk: silent while talking with the customer', quiet.every((x) => !x), quiet.filter(Boolean).join(' | '));
   const rb = await line('R01', 'quiet', 'Sari, job sheet podu');
@@ -80,8 +80,8 @@ async function main() {
   if (!jobId) return done();
 
   console.log('\n— Mani and Karthik on the same bike (agent silent while they work)');
-  await line('M01', 'capture', 'TN 37 CD 5678 paakaporen');
-  await line('M02', 'capture', '5678 MT-15 paakaporen');
+  await line('M01', 'capture', 'TN 38 KL 2468 paakaporen');
+  await line('M02', 'capture', '2468 MT-15 paakaporen');
   const work = [];
   work.push(await line('M01', 'capture', 'General service mudinjiduchu, air filter um maathiten'));
   work.push(await line('M02', 'capture', 'Chain romba loose aa irukku, chain kit maathanum'));

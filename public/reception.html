@@ -228,8 +228,14 @@
     const body = Object.fromEntries(new FormData(form));
     body.complaints = complaints;
     body.via = usedVoice ? 'voice' : 'form';
+    if (form.dataset.ownerChanged) body.ownerChanged = true;
     $('submit').disabled = true;
     const r = await api('/api/jobs', { method: 'POST', body });
+    if (!r.ok && r.code === 'OWNER_CLASH' && confirm(`${r.error}\n\nOK = the bike has a new owner. Cancel = fix the number.`)) {
+      $('submit').disabled = false;
+      form.dataset.ownerChanged = '1';
+      return form.requestSubmit();
+    }
     conn.send({ type: 'desk_result', ok: r.ok, error: r.error });
     if (!r.ok) {
       $('submit').disabled = false;
@@ -263,7 +269,7 @@
     toast(`${job.vehicle.number} sent to the mechanics`, 'ok');
   };
   function reset() {
-    form.reset(); handEdited.clear();
+    form.reset(); handEdited.clear(); delete form.dataset.ownerChanged;
     complaints = [];
     photos.forEach((p) => URL.revokeObjectURL(p.url));
     photos = [];

@@ -98,6 +98,14 @@ export class LiveSession extends EventEmitter {
 
   sendAudio(pcm16k) {
     if (!this.session) return;
+    // Pure digital silence (noise suppression on phones, muted gaps) makes the recogniser hallucinate words
+    // ("air filter, thermal piece…"). Replace it with very low room noise.
+    let peak = 0;
+    for (let i = 0; i + 1 < pcm16k.length; i += 2) { const v = Math.abs(pcm16k.readInt16LE(i)); if (v > peak) { peak = v; if (peak > 3) break; } }
+    if (peak <= 3) {
+      pcm16k = Buffer.alloc(pcm16k.length - (pcm16k.length % 2));
+      for (let i = 0; i < pcm16k.length; i += 2) pcm16k.writeInt16LE(Math.round((Math.random() - 0.5) * 60), i);
+    }
     this.metrics.audioInBytes += pcm16k.length;
     this.session.sendRealtimeInput({ audio: { data: pcm16k.toString('base64'), mimeType: 'audio/pcm;rate=16000' } });
   }

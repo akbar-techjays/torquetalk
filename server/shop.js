@@ -10,6 +10,7 @@ import { customerMessage, rupees } from './messages.js';
 import { installCapture, OFFER_RE } from './capture.js';
 
 const clone = (o) => structuredClone(o);
+const levenshteinOk = (a, b) => a.length > 3 && levenshtein(a, b) <= 1; // "Ravi" / "Ravee
 const clean = (s, max = 200) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const hashPin = (pin, salt) => crypto.scryptSync(String(pin), salt, 32).toString('hex');
 
@@ -231,7 +232,7 @@ export class Shop extends EventEmitter {
   }
 
   /** Reception submits the reviewed form. Creates the vehicle if new, then the job sheet. */
-  createJob(form, actor) {
+  createJob(form, actor, { dryRun = false } = {}) {
     if (!['reception', 'manager'].includes(actor.role)) return { ok: false, error: 'Only reception or a manager can create job sheets.' };
     const number = normalizePlate(form.number);
     if (!PLATE_RE.test(number)) return { ok: false, field: 'number', error: `"${form.number}" is not a valid registration number.` };
@@ -249,6 +250,12 @@ export class Shop extends EventEmitter {
       return { ok: false, field: 'number', error: `${number} is on record as a ${v.model} (${v.owner}), not a ${form.model}.${twin ? ` Did you mean ${twin.number} (${twin.model}, ${twin.owner})?` : ' Check the number, or correct the model.'}` };
     }
     if (v && this.openJobFor(v.id)) return { ok: false, field: 'number', error: `${number} already has an open job sheet (${this.openJobFor(v.id).id}).` };
+    // A misheard plate that lands on someone else's bike shows up as a different owner: never overwrite silently.
+    const first = (n) => String(n || '').toLowerCase().trim().split(/\s+/)[0];
+    if (v && clean(form.owner) && first(form.owner) !== first(v.owner) && !levenshteinOk(first(form.owner), first(v.owner)) && !form.ownerChanged) {
+      return { ok: false, field: 'number', code: 'OWNER_CLASH', error: `${number} is on record as ${v.owner}'s ${v.model}, not ${clean(form.owner, 60)}'s. Check the number. If the bike has a new owner, confirm it.` };
+    }
+    if (dryRun) return { ok: true };
     const lang = ['ta', 'en', 'hi'].includes(form.lang) ? form.lang : 'ta';
     if (!v) {
       v = { id: `V${this.counters.vehicle++}`, number, model: clean(form.model, 40) || 'Unknown', owner: clean(form.owner, 60), phone, lang };
@@ -287,6 +294,20 @@ export class Shop extends EventEmitter {
   setActiveBike(ctx, query, vehicleId) {
     const byId = vehicleId && this.vehicleById(String(vehicleId).toUpperCase());
     let r = byId ? { status: 'match', vehicle: byId } : findVehicle(this.state.vehicles, query);
+    // "2468 MT-15", "AB 1234 FZ vandi": the plate's digits are in there with other words. Try them, preferring bikes in the shop.
+    // The model can pick a bike from a stale list in its prompt (a job created after its session started):
+    // if the mechanic said four digits and the pick doesn't end with them, go by what was said.
+    const saidDigits = [...new Set(`${query || ''} ${ctx.utterances.at(-1)?.text || ''}`.match(/\b\d{4}\b/g) || [])];
+    if (r.status === 'match' && saidDigits.length && !saidDigits.some((d) => r.vehicle.number.endsWith(d))) r = { status: 'none' };
+    if (r.status !== 'match' && saidDigits.length && !String(query || '').match(/\b\d{4}\b/)) query = `${query || ''} ${saidDigits.join(' ')}`;
+    // Look-alike plates (AB / AV share 1234) still always get the question.
+    if (r.status !== 'match' && r.reason !== 'similar_plate' && !byId) {
+      for (const d of saidDigits.length ? saidDigits : String(query || '').match(/\d{4}/g) || []) {
+        const cands = this.state.vehicles.filter((v) => v.number.endsWith(d));
+        if (cands.length === 1) { r = { status: 'match', vehicle: cands[0] }; break; }
+        if (cands.length > 1) { r = findVehicle(this.state.vehicles, d); break; }
+      }
+    }
     // After "AB-aa AV-aa?", the mechanic's answer settles it: pick the one candidate their reply (or the query) points to.
     const asked = ctx.askedCandidates;
     if (r.status !== 'match' && asked && Date.now() - asked.at < 120_000 && ctx.lastUserInputAt > asked.at) {

@@ -576,6 +576,9 @@ test('front desk hands-free: fills silently, "done" reads the form back, a spoke
   assert.equal(desk.isLoud('fill_job_fields', { ok: true }), false);
   desk.run('fill_job_fields', { number: 'TN07CD1595', owner: 'Akbar', complaints: ['Front brake issue'] });
   assert.equal(desk.run('review_form').code, 'MISSING');
+  intake(shop); // TN45AB1234 now has an open job sheet
+  desk.setForm({ number: 'TN45AB1234', owner: 'Ravi Kumar', phone: '9000000001', complaints: ['Brake check'] });
+  assert.equal(desk.run('review_form').code, 'CANNOT_CREATE'); // said before the yes, not after
   desk.setForm({ number: 'TN07CD1595', owner: 'Akbar', phone: '97156 26138', complaints: ['Front brake issue'] }); // screen, with a hand edit
   desk.noteUserInput('ok job sheet podu');
   assert.equal(desk.missedAction([]), 'The employee said the details are complete. Call review_form now.');
@@ -585,4 +588,46 @@ test('front desk hands-free: fills silently, "done" reads the form back, a spoke
   say(desk.ctx, 'sari');
   assert.equal(desk.run('confirm_update', { pending_id: r.pending_id }).ok, true);
   assert.equal(submitted, 1);
+});
+
+test('a plate heard as someone else\'s bike never overwrites the owner; the desk agent is not biased toward plates on record', () => {
+  const shop = fresh();
+  const r = shop.createJob({ ...FORM, number: 'TN37CD5678', model: 'MT-15', owner: 'Arun', complaints: ['General service'] }, emp(shop, 'R01'));
+  assert.equal(r.ok, false); // J101 is open on this bike anyway; close it to test the owner check
+  shop.state.jobs.find((j) => j.vehicleId === 'V3').status = 'closed';
+  const c = shop.createJob({ ...FORM, number: 'TN37CD5678', model: 'MT-15', owner: 'Arun', complaints: ['General service'] }, emp(shop, 'R01'));
+  assert.equal(c.code, 'OWNER_CLASH');
+  assert.equal(shop.vehicleById('V3').owner, 'Priya');
+  assert.equal(shop.createJob({ ...FORM, number: 'TN37CD5678', model: 'MT-15', owner: 'Arun', ownerChanged: true, complaints: ['General service'] }, emp(shop, 'R01')).ok, true);
+  const desk = new Agent(shop, emp(shop, 'R01'), { mode: 'quiet' });
+  assert.equal(desk.vocabulary().some((w) => /^TN\d/.test(w)), false);
+});
+
+test('"2468 MT-15" picks the bike in the shop; with no bike picked the hands-free agent is not muted', () => {
+  const shop = fresh(); // seed: TN37CD5678 (MT-15) already has job J101
+  const karthik = new Agent(shop, emp(shop, 'M02'), { mode: 'capture' });
+  assert.equal(karthik.quiet, false);
+  const r = karthik.run('set_active_bike', { query: '5678 MT-15' });
+  assert.equal(r.ok, true, r.say);
+  assert.equal(r.active_bike, 'TN37CD5678');
+  intake(shop); // twins TN45AB1234 / TN45AV1234 share "1234": still a question
+  assert.equal(new Agent(shop, emp(shop, 'M01'), { mode: 'capture' }).run('set_active_bike', { query: '1234 vandi' }).status, 'ambiguous');
+  assert.equal(karthik.quiet, true);
+});
+
+test('a pick that does not match the digits said is corrected; "sari" followed by a second finish check still saves', () => {
+  const shop = fresh(); // TN37CD5678 (MT-15) has J101
+  const r0 = shop.createJob({ number: 'TN38KL2468', model: 'MT-15', owner: 'Arun', phone: '9876543210', complaints: ['General service'] }, emp(shop, 'R01'));
+  const karthik = new Agent(shop, emp(shop, 'M02'), { mode: 'capture' });
+  karthik.noteUserInput('2468 MT-15 pakka poren');
+  const r = karthik.run('set_active_bike', { query: 'TN37CD5678' }); // stale prompt: the model picked the other MT-15
+  assert.equal(r.active_bike, 'TN38KL2468', r.say);
+  karthik.noteUserInput('general service mudinjiduchu');
+  karthik.run('note_work', { items: [{ kind: 'activity_done', activity: 'general service' }] });
+  const f = karthik.run('finish_work');
+  assert.equal(f.ok, true, f.say);
+  say(karthik.ctx, 'sari');
+  const again = karthik.run('finish_work'); // model checks again instead of confirm_update
+  assert.equal(again.status, 'done');
+  assert.equal(shop.jobById(r0.job.id).status, 'manager_review');
 });

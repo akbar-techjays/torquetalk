@@ -9,7 +9,7 @@ A voice-first service management app for two-wheeler workshops, built on Gemini 
 - **Manager**, from anywhere, talks the job through: the agent opens with what looks wrong (counter parts not billed, a complaint closed without a reason, bill over the estimate, extra work without approval), answers questions only from the records, and approves, returns, sets a discount or the customer's offer limit after a spoken yes. Approving sends the bill to the customer.
 - **Customer** gets a link (QR at drop-off): extra-work approvals, then the final bill, UPI QR and Confirm. "Any offer?" gets up to the manager's limit at once; more goes to the manager.
 
-Built for Theme 2 (voice-driven agentic workflow automation) of Build with Google Gemini. The design and the decisions behind it are in [DESIGN.md](DESIGN.md).
+Built for Theme 2 (voice-driven agentic workflow automation) of Build with Google Gemini. Submission write-up: [SUBMISSION.md](SUBMISSION.md). The demo video is recorded from a real run with `node scripts/demo-video.js` (real server, real screens, real Gemini Live voice; people's lines are text-to-speech). The design and the decisions behind it are in [DESIGN.md](DESIGN.md).
 
 ## Run it
 

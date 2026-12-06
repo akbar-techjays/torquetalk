@@ -242,8 +242,8 @@ The employee talks with the customer. You LISTEN and fill the job sheet form on 
 ${shared}
 
 HOW YOU WORK
-1. When you hear a registration number, call lookup_vehicle, then fill_job_fields with the number exactly as said (plus model, owner, phone, lang only if lookup returned "match").
-2. Every time you hear details (complaints, phone, odometer, fuel, promised time, estimate), call fill_job_fields. Complaints in short English, always the full list. Then say NOTHING.
+1. When you hear a registration number, call lookup_vehicle with it. Then call fill_job_fields with EVERYTHING heard so far: number exactly as said, customer name, phone, model, complaints. If lookup returned "match", also use its owner, phone, model and lang for what was not said.
+2. Every time you hear any detail (name, phone, model, complaints, odometer, fuel, promised time, estimate), call fill_job_fields with it. A new customer is normal: fill what they said. Complaints in short English, always the full list. Then say NOTHING.
 3. Speak during the conversation ONLY if a tool result tells you to ask (look-alike plate): ask that one short question.
 4. When the employee says it is complete ("mudinjathu", "job sheet podu", "create pannunga", "that's all", "bas"), call review_form. Read back the plate, name and complaints in 1-2 short sentences, and any missing field, ending "create pannatta?" (Hindi "bana doon?", English "shall I create it?"). After a clear yes call confirm_update. If they correct something: fill_job_fields, then review_form again.
 Known models: ${s.models.join(', ')}`;
@@ -289,7 +289,8 @@ export class Agent {
   }
 
   /** Silent by default: only some tool results are spoken. */
-  get quiet() { return this.mode === 'capture' || this.mode === 'quiet'; }
+  // A mechanic with no bike picked must hear "which bike?", so hands-free silence starts once a bike is active.
+  get quiet() { return (this.mode === 'capture' && !!this.shop.activeJob(this.ctx)) || this.mode === 'quiet'; }
   isLoud(name, result = {}) {
     if (name === 'note_work' || name === 'remove_note') return false;
     if (name === 'fill_job_fields') return result.status === 'ask_plate';
@@ -328,7 +329,10 @@ export class Agent {
   vocabulary() {
     const s = this.shop.state;
     return [
-      ...s.parts.map((p) => p.name), ...s.models, ...s.vehicles.map((v) => v.number),
+      // Plates on record bias the recogniser toward them, so a NEW customer's plate gets heard as an old one
+      // (TN 38 KL 2468 → TN37CD5678). The front desk gets no plates; mechanics only the bikes in the shop now.
+      ...s.parts.map((p) => p.name), ...s.models,
+      ...(this.role === 'reception' ? [] : s.jobs.filter((j) => !['closed'].includes(j.status)).map((j) => this.shop.vehicleById(j.vehicleId)?.number).filter(Boolean)),
       'maathiyachu', 'maathiten', 'mudinjiduchu', 'sari', 'seri', 'illa', 'venam', 'podu', 'aama', 'thappu', 'theek hai', 'haan', 'nahi',
       'general service', 'oil change', 'air filter', 'brake pad', 'chain sprocket', 'spark plug', 'job sheet', 'TN',
     ].slice(0, 100);
@@ -457,6 +461,9 @@ export class Agent {
     const complaints = (Array.isArray(f.complaints) ? f.complaints : String(f.complaints || '').split(/\n|;/)).map((c) => String(c).trim()).filter(Boolean);
     const missing = [!f.number && 'bike number', !f.owner && 'customer name', String(f.phone || '').replace(/\D/g, '').length < 10 && 'phone (10 digits)', !complaints.length && 'complaints'].filter(Boolean);
     if (missing.length) return { ok: false, code: 'MISSING', missing, say: `Ask for: ${missing.join(', ')}. Nothing is created yet.` };
+    // The same checks the Create button runs (open job on this bike, bad plate, model clash): say them now, not after a yes.
+    const check = this.shop.createJob({ ...f, complaints }, this.ctx.employee, { dryRun: true });
+    if (!check.ok) return { ok: false, code: 'CANNOT_CREATE', field: check.field, say: `It cannot be created: ${check.error} Tell the employee in one short sentence.` };
     for (const id of this.ctx.pending.keys()) this.ctx.pending.delete(id);
     const id = `F${Date.now() % 100000}`;
     const readback = `${normalizePlate(f.number)}${f.model ? ` ${f.model}` : ''}, ${f.owner}, ${phoneDigits(f.phone)}: ${complaints.join(', ')}${f.estimate ? `, estimate ${f.estimate} rupees` : ''}${f.promisedAt ? `, ready ${f.promisedAt}` : ''}`;

@@ -39,6 +39,27 @@ if (renew) {
 
 const env = { ...process.env, DEMO_LOGINS: process.env.DEMO_LOGINS ?? '1' };
 const port = env.PORT || 8080;
+
+// An older TorqueTalk server still running (another terminal, a crashed run) holds the ports: stop it.
+// Anything else on the port is left alone, with a clear message.
+for (const p of [port, env.HTTPS_PORT || 8443]) {
+  let pids = [];
+  try { pids = execFileSync('lsof', ['-ti', `:${p}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).split('\n').filter(Boolean); } catch { /* port free */ }
+  for (const pid of pids) {
+    let cmd = '';
+    let cwd = '';
+    try { cmd = execFileSync('ps', ['-o', 'command=', '-p', pid], { encoding: 'utf8' }).trim(); } catch { continue; }
+    try { cwd = execFileSync('lsof', ['-a', '-p', pid, '-d', 'cwd', '-Fn'], { encoding: 'utf8' }).split('\n').find((l) => l.startsWith('n'))?.slice(1) || ''; } catch { /* unknown */ }
+    if (/server\/index\.js|scripts\/start\.js/.test(cmd) && (cwd === root || cmd.includes(root))) {
+      say(`Stopping the TorqueTalk server already running on port ${p} (pid ${pid})…`);
+      try { process.kill(Number(pid)); } catch { /* already gone */ }
+      execFileSync('sleep', ['1']);
+    } else {
+      console.error(`\n✘ Port ${p} is used by another program (pid ${pid}: ${cmd.slice(0, 80)}).\n  Close it, or set PORT / HTTPS_PORT in .env, then run again.\n`);
+      process.exit(1);
+    }
+  }
+}
 const child = spawn(process.execPath, [path.join(root, 'server', 'index.js')], { cwd: root, env, stdio: 'inherit' });
 setTimeout(() => {
   console.log(`

@@ -4,6 +4,7 @@
 // manager by itself. Also: the spoken briefing, the manager's audit and decisions, and the customer's offer.
 import { LIMITS, WORKABLE, STATUS_LABEL, billTotals, leakage, fits } from './rules.js';
 import { rupees } from './messages.js';
+import { yesOrNo, saidSince } from './shop.js';
 
 const clean = (s, max = 200) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const ITEM_KEYS = ['kind', 'activity', 'note', 'description', 'part', 'qty', 'price', 'amount', 'extra_work', 'allow_duplicate'];
@@ -105,6 +106,10 @@ export function installCapture(Shop) {
       if (!WORKABLE.includes(job.status)) return { ok: false, code: 'LOCKED', say: `This job is at "${STATUS_LABEL[job.status]}".` };
       const me = ctx.employee.id;
       job.notes ??= [];
+      // "Sari" to the read-back, but the model checked again instead of saving: the yes counts.
+      for (const p of ctx.pending.values()) {
+        if (p.batch && p.action.jobId === job.id && ctx.lastUserInputAt > p.createdAt && yesOrNo(saidSince(ctx, p.createdAt)) === 'yes') return this.confirm(ctx, p.id);
+      }
       const mine = job.notes.filter((n) => n.by === me && n.state === 'noted');
       const checked = mine.map((n) => ({ n, ...this.dryRun(job, ctx.employee, n.args, n.heard) }));
       const questions = checked.filter((x) => !x.r.ok).map((x) => `${x.n.label}: ${forCapture(x.r.say)}`);

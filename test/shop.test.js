@@ -533,6 +533,27 @@ test('hands-free: finish read-back needs a spoken yes; "illa" saves nothing', ()
   assert.equal(job.status, 'received');
 });
 
+test('hands-free: "mudinjiduchu" to a finish question counts; the same question is not asked again', () => {
+  const shop = fresh();
+  const job = intake(shop, { ...FORM, complaints: ['General service', 'Chain noise'] });
+  const mani = capture(shop, 'M01');
+  mani.run('set_active_bike', { vehicle_id: 'V1' });
+  mani.noteUserInput('ellam mudinjiduchu');
+  const q1 = mani.run('finish_work');
+  assert.equal(q1.code, 'QUESTIONS');
+  assert.equal(q1.questions.length, 2);
+  say(mani.ctx, 'general service mudinjiduchu');
+  const q2 = mani.run('finish_work'); // model forgot note_work: the answer still counts
+  assert.equal(q2.code, 'QUESTIONS');
+  assert.equal(q2.questions.length, 1);
+  assert.match(q2.questions[0], /Chain noise/);
+  say(mani.ctx, 'ella mudinjiruchu');
+  const f = mani.run('finish_work');
+  assert.equal(f.ok, true);
+  assert.ok(f.pending_id);
+  assert.equal(job.lines.length, 0);
+});
+
 test('manager: open a job by voice, hear the flags, approve with a spoken yes; the customer gets the bill and an offer up to the limit', () => {
   const shop = fresh();
   const job = intake(shop, { ...FORM, complaints: ['General service'] });

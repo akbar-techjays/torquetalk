@@ -15,6 +15,8 @@ const forCapture = (say = '') => String(say).replace(/propose_update|propose/g, 
 // "Offer", "discount", "konjam kammi pannunga", "kuraichu", "kam karo", "chhoot".
 export const OFFER_RE = /\b(offer|discount|kammi|kuraich\w*|kuraiy\w*|kuraikk\w*|concession|reduce|less|kam kar\w*|chhoot|chhut|rebate)\b|கம்மி|குறை|डिस्काउंट|छूट|कम/i;
 // The mechanic ending their work on a bike (not one item): "ellam mudinjiduchu", "sab ho gaya", "completed".
+// A short "it's done" answer to "X mudinjiducha?": "mudinjiduchu", "aachu", "pannitten", "done", "ho gaya", "haan".
+const DONE_RE = /mudinj|mudich|aach|pannit|panniten|maathit|maathin|done|complete|finish|ho gaya|kar diya|\b(haan|ha|yes|ok|okay|sari|aama|aamaa)\b/i;
 export const FINISH_RE = /\b(ellam|ella|ellaame|all|sab|motham|full|velai|vandi)\b\W+(\w+\W+){0,2}(mudinj\w*|mudich\w*|complete\w*|finish\w*|over|aachu|ho gaya|khatam|done)|^\W*(mudinjiduchu|mudinjathu|mudinjidichu|completed|finished|that'?s all|avlo thaan|avlothaan|bas|ho gaya sab)\W*$/i;
 
 const quietCtx = (employee, jobId, heard) => ({
@@ -110,6 +112,23 @@ export function installCapture(Shop) {
       for (const p of ctx.pending.values()) {
         if (p.batch && p.action.jobId === job.id && ctx.lastUserInputAt > p.createdAt && yesOrNo(saidSince(ctx, p.createdAt)) === 'yes') return this.confirm(ctx, p.id);
       }
+      // The agent asked "X mudinjiducha?" and the mechanic answered "mudinjiduchu" / "ellam mudinjiduchu", but the
+      // model called finish_work again without noting it: the answer counts, so the same question is not asked again.
+      const ask = ctx.finishAsk;
+      let repeatNote = '';
+      if (ask?.jobId === job.id && ctx.lastUserInputAt > ask.at && !job.notes.some((n) => n.by === me && n.t > ask.at)) {
+        const said = saidSince(ctx, ask.at);
+        const open0 = ask.activityIds.map((id) => job.activities.find((a) => a.id === id && a.status === 'pending')).filter(Boolean);
+        if (open0.length && DONE_RE.test(said) && yesOrNo(said) !== 'no') {
+          const words = said.toLowerCase().split(/\W+/).filter((w) => w.length > 3);
+          const named = open0.filter((a) => words.some((w) => a.name.toLowerCase().includes(w)));
+          const all = /\b(ellam|ella|ellaame|all|sab|everything|motham|rendum|moonum)\b/i.test(said);
+          const done = named.length ? named : all || open0.length === 1 ? open0 : [open0[0]];
+          this.noteWork(ctx, done.map((a) => ({ kind: 'activity_done', activity: a.name })));
+          this.addLog(ctx.employee, 'finish_answer', `"${clean(said, 80)}" taken as done: ${done.map((a) => a.name).join(', ')}`, job.id, { via: 'agent' });
+        } else if (said) repeatNote = ` They already answered "${clean(said, 120)}". If that answers a question, note it with note_work and do NOT ask it again.`;
+      }
+      ctx.finishAsk = null;
       const mine = job.notes.filter((n) => n.by === me && n.state === 'noted');
       const checked = mine.map((n) => ({ n, ...this.dryRun(job, ctx.employee, n.args, n.heard) }));
       const questions = checked.filter((x) => !x.r.ok).map((x) => `${x.n.label}: ${forCapture(x.r.say)}`);
@@ -117,7 +136,9 @@ export function installCapture(Shop) {
       const covered = new Set(job.notes.filter((n) => n.state === 'noted').map((n) => n.activityId).filter(Boolean));
       const open = job.activities.filter((a) => a.status === 'pending' && !covered.has(a.id));
       // With nobody else on the bike, every complaint must be answered and every part from the counter billed.
+      const askedActs = [];
       if (!others.length) {
+        for (const a of open) askedActs.push(a.id);
         for (const a of open) questions.push(`"${a.name}" is still pending: ask if it was done, or why it is not needed`);
         const noted = new Set(mine.map((n) => n.sku).filter(Boolean));
         const unbilled = leakage(job, this.state.parts).filter((m) => !noted.has(m.sku));
@@ -126,7 +147,8 @@ export function installCapture(Shop) {
       if (questions.length) {
         this.addLog(ctx.employee, 'finish_check', `Before saving, asked: ${questions.join(' | ')}`, job.id, { via: 'agent' });
         this.changed(job.id);
-        return { ok: false, code: 'QUESTIONS', questions, say: 'Nothing is saved yet. Ask these ONE AT A TIME, short, in their language. Note each answer with note_work (or remove_note), then call finish_work again.' };
+        ctx.finishAsk = { jobId: job.id, at: Date.now(), activityIds: askedActs };
+        return { ok: false, code: 'QUESTIONS', questions, say: `Nothing is saved yet. Ask these ONE AT A TIME, short, in their language. After each answer call note_work FIRST (done → activity_done, not needed → activity_not_needed with the reason), then finish_work again. Never ask the same question twice.${repeatNote}` };
       }
       const ok = checked.map((x) => x);
       const extra = ok.filter((x) => x.p.consent).reduce((s, x) => s + x.p.amount, 0);
